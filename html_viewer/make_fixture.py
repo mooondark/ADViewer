@@ -1,0 +1,86 @@
+# -*- coding: utf-8 -*-
+"""Page d'essai de la visionneuse : python make_fixture.py <sortie.html>"""
+
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+from PySide6.QtWidgets import QApplication
+
+import ad_model_data
+import html_export
+from viewer_widget import VTKViewerWidget
+
+HOSTILE = "</script><img src=x onerror=window.hacked=1>"
+UI = {
+    "html_page_types": "Types", "html_page_systems": "Systèmes", "html_page_properties": "Propriétés",
+    "html_page_fit": "Ajuster", "html_page_front": "Face", "html_page_top": "Dessus", "html_page_right": "Droite",
+    "html_page_iso": "Iso", "html_page_no_selection": "Cliquez un élément.",
+    "html_page_error": "Impossible d'afficher le modèle dans ce navigateur.",
+    "html_type_lines": "Filaires", "html_type_planars": "Surfaciques", "html_type_load_areas": "Parois",
+    "html_type_support_punctual": "Appuis ponctuels", "html_type_support_linear": "Appuis linéaires",
+    "html_type_support_planar": "Appuis surfaciques",
+}
+COLORS = {"panel": "#202124", "fg": "#e8eaed", "dim": "#9aa0a6", "accent": "#8ab4f8", "border": "#3c4043"}
+SECTIONS = {1: {"name": "IPE 300", "type": "I_SYMETRIC"}, 2: {"name": "CHS 114.3x5", "type": "CIRCULAR_TUBE"},
+            3: {"name": "RECT 30 20"}}
+
+
+def model():
+    lines, sections, props = [], [], []
+    for i, eid in enumerate(SECTIONS):
+        p1, p2 = {"x": 0.0, "y": 3.0 * i, "z": 3.0}, {"x": 4.0, "y": 3.0 * i, "z": 3.0}
+        element = {"generalBeamType": "Beam", "section": {"value": eid}, "sectionOrientationAngle": 0.0,
+                   "geomPtStart": p1, "geomPtEnd": p2}
+        sections.append(ad_model_data._build_line_section_render(element, p1, p2, SECTIONS))
+        lines.append([(p1["x"], p1["y"], p1["z"]), (p2["x"], p2["y"], p2["z"])])
+        name = SECTIONS[eid]["name"]
+        props.append({"section": name, "type_label": f"Poutre {i}", "rows": [("Section", name)]})
+    # ouverture hors du centre de la paroi
+    wall = {"outer": [(8, 0, 0), (12, 0, 0), (12, 0, 3), (8, 0, 3)],
+            "openings": [[(8.5, 0, 0.5), (9.5, 0, 0.5), (9.5, 0, 2), (8.5, 0, 2)]]}
+    nodes = {
+        1: {"name": "Structure", "children": [2, 3]},
+        2: {"name": "Niveau 1", "children": []},
+        3: {"name": HOSTILE, "children": []},
+        4: {"name": "Appuis", "children": []},
+    }
+    return ad_model_data.build_model_data({
+        "lines": lines, "line_sections": sections, "line_properties": props,
+        "planars": [wall],
+        "planar_properties": [{"type_label": "Voile", "prop_rows": [("Épaisseur", "text", "20 cm"), ("Porteur", "bool", True)]}],
+        "punctual_supports": [(6.0, 8.0, 0.0)],
+        "punctual_support_properties": [{"type_label": "Appui", "kind": "rigid", "restraints": {"TX": True, "TZ": True}}],
+        "systems_tree": {"roots": [1, 4], "nodes": nodes},
+        "system_direct_items": {
+            2: [{"role": "lines", "index": 0}, {"role": "lines", "index": 1}],
+            3: [{"role": "lines", "index": 1}, {"role": "planars", "index": 0}],
+            4: [{"role": "support_punctual", "index": 0}],
+        },
+    })
+
+
+def main(out):
+    app = QApplication.instance() or QApplication([])
+    viewer = VTKViewerWidget()
+    viewer.set_color_by_section(True)
+    data = model()
+    viewer.load_model(data)
+    viewer.set_display_mode("profiles_hidden")
+    scene = html_export.collect_scene(viewer)
+    payload = html_export.build_payload(
+        viewer, scene, data, fit=False, title="Modèle d'essai", ui=UI, colors=COLORS,
+        system_label=lambda node: node["name"],
+    )
+    with open(os.path.join(HERE, "viewer.bundle.js"), encoding="utf-8") as f:
+        bundle = f.read()
+    html_export.write_atomic(out, html_export.render_html(payload, bundle))
+    for entry in scene:
+        print(entry["name"], entry["role"], entry["colors"] is not None, entry["normals"] is not None)
+    viewer.close()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

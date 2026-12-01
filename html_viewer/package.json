@@ -1,0 +1,13 @@
+{
+  "name": "adviewer-html-viewer",
+  "private": true,
+  "scripts": {
+    "build": "node build.js",
+    "check": "node check.js"
+  },
+  "devDependencies": {
+    "@kitware/vtk.js": "38.1.1",
+    "esbuild": "0.28.2",
+    "puppeteer-core": "25.19.0"
+  }
+}

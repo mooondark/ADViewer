@@ -74,6 +74,15 @@ button:hover, button:focus-visible { border-color: var(--accent); }
 aside { width: 320px; display: flex; flex-direction: column; border-left: 1px solid var(--border); }
 section { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 section:first-child { flex: none; }
+ul { list-style: none; margin: 0; padding-left: 18px; }
+#systems > ul { padding-left: 0; }
+label { display: block; padding: 1px 0; }
+input[type=checkbox] { margin: 0 6px 0 0; vertical-align: middle; accent-color: var(--accent); }
+h3 { margin: 0 0 6px; font-size: 13px; }
+h4 { margin: 10px 0 4px; font-size: 12px; color: var(--dim); }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 2px 4px; border-bottom: 1px solid var(--border); vertical-align: top; }
+#props p { color: var(--dim); }
 </style>
 </head>
 <body>

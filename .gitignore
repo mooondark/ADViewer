@@ -3,6 +3,9 @@ CLAUDE.md
 docs/
 graphify-out/
 
+# Node (html_viewer)
+node_modules/
+
 # Python
 __pycache__/
 *.pyc
