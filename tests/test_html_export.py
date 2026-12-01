@@ -1,12 +1,17 @@
 # -*- coding: utf-8 -*-
-"""Export HTML : extraction de la scene affichee."""
+"""Export HTML : scene affichee, donnees, page et ecriture."""
 
+import base64
+import gzip
+import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
+import pytest
 import vtk
 from vtk.util.numpy_support import vtk_to_numpy
 
@@ -45,6 +50,9 @@ def _viewer(mode="wire_hidden"):
     w._display_mode = mode
     w._profiles_base_colors = None
     w._color_by_section = False
+    w._filtered_line_indexes = lambda: [0, 1]
+    w.renderer = vtk.vtkRenderer()
+    w.selection_color = (1.0, 0.0, 0.0)
     return w
 
 
@@ -219,6 +227,7 @@ def test_wire3d_profiles_are_exported_as_wireframe():
     faces = w._build_faces_polydata(WALLS)
     w._profiles_base_colors = _rgb(faces.GetNumberOfCells())
     w._profiles_actor = _actor(w, faces)
+    w._filtered_line_indexes = lambda: [0, 1]
     w._apply_visibility_state()
     entry, = html_export.collect_scene(w)
     assert entry["representation"] == 1
@@ -278,3 +287,174 @@ def test_exportable_selection_maps_aliases_and_drops_loads_and_hidden():
         {"role": "lines", "index": 99},
     ]
     assert html_export.exportable_selection(scene, selected) == {("lines", 0)}
+
+
+def test_stale_profiles_actor_exports_only_filtered_lines():
+    # apres une erreur de construction, l'ancien acteur montre encore la barre masquee
+    w = _colored_profiles_viewer()
+    w._filtered_line_indexes = lambda: [0]
+    scene = html_export.collect_scene(w)
+    entry, = scene
+    assert set(entry["element_index"].tolist()) == {0}
+    assert len(entry["colors"]) == len(entry["normals"]) == _cell_count(entry)
+    assert html_export.present_items(scene) == {("lines", 0)}
+    assert html_export.collect_scene(w, {("lines", 1)}) == []
+    w._filtered_line_indexes = lambda: []
+    assert html_export.collect_scene(w) == []
+
+
+HOSTILE = '</script><img src=x onerror=alert(1)> "é"'
+UI = {"html_page_types": "Types"}
+COLORS = {"panel": "#000000", "fg": "#ffffff", "dim": "#888888", "accent": "#0088ff", "border": "#333333"}
+
+
+def _unpack(block):
+    return gzip.decompress(base64.b64decode(block["b64"]))
+
+
+def _payload(names=("Bar 0", "Bar 1", "Bar 2"), selection=None, title="Projet", system="Niveau", **extra):
+    w = _viewer()
+    w._lines_actor = _actor(w, w._build_lines_polydata(BARS))
+    scene = html_export.collect_scene(w, selection)
+    model_data = {
+        "line_properties": [{"type_label": name} for name in names],
+        "systems_tree": {"roots": [1], "nodes": {1: {"name": system, "children": []}}},
+        "system_direct_items": {1: [{"role": "lines", "index": 0}]},
+        **extra,
+    }
+    payload = html_export.build_payload(
+        w, scene, model_data, fit=True, title=title, ui=UI, colors=COLORS, system_label=lambda n: n["name"],
+    )
+    return scene, payload
+
+
+def _data_block(page):
+    start = page.index('<script type="application/json" id="data">')
+    start = page.index(">", start) + 1
+    return page[start:page.index("</script>", start)]
+
+
+def test_systems_keep_only_present_items_and_their_parents():
+    def node(name, *children):
+        return {"name": name, "children": list(children)}
+
+    def item(index):
+        return {"role": "lines", "index": index}
+
+    tree = {
+        "roots": [20, 30, 10],
+        "nodes": {
+            10: node("Racine A"),
+            20: node("Racine B", 22, 21, 99),
+            21: node("Niveau", 23),
+            22: node("Vide"),
+            23: node("Feuille"),
+            30: node("Racine vide", 31),
+            31: node("Feuille masquee"),
+        },
+    }
+    direct = {10: [item(1)], 22: [item(7)], 23: [item(0), item(7)], 31: [item(7)]}
+    result = html_export.systems_payload(tree, direct, {("lines", 0), ("lines", 1)}, lambda n: n["name"])
+    assert result == [
+        {"label": "Racine B", "items": [], "children": [
+            {"label": "Niveau", "items": [], "children": [
+                {"label": "Feuille", "items": ["lines:0"], "children": []},
+            ]},
+        ]},
+        {"label": "Racine A", "items": ["lines:1"], "children": []},
+    ]
+
+
+def test_payload_only_describes_present_items():
+    scene, payload = _payload(names=("Bar 0", "Absent-secret", "Bar 2"), selection={("lines", 0), ("lines", 2)})
+    text = _unpack(payload["data"]).decode("utf-8")
+    data = json.loads(text)
+    assert set(data["props"]) == {"%s:%d" % p for p in html_export.present_items(scene)} == {"lines:0", "lines:2"}
+    assert data["props"]["lines:2"]["title"] == "Bar 2"
+    assert data["systems"] == [{"label": "Niveau", "items": ["lines:0"], "children": []}]
+    assert "Absent-secret" not in text
+    assert payload["title"] == "Projet" and payload["ui"] == UI
+    assert payload["colors"] == {**COLORS, "selection": [1.0, 0.0, 0.0], "background": [0.0, 0.0, 0.0]}
+    camera = payload["camera"]
+    assert camera["fit"] is True and camera["parallel"] is False
+    assert set(camera) == {"position", "focalPoint", "viewUp", "parallel", "parallelScale", "viewAngle", "fit"}
+    assert payload["actors"][0]["name"] == "_lines_actor" and payload["actors"][0]["colors"] is None
+
+
+def test_packed_arrays_round_trip():
+    w = _colored_profiles_viewer()
+    scene = html_export.collect_scene(w)
+    model_data = {"line_properties": [{}, {}], "systems_tree": {}, "system_direct_items": {}}
+    payload = html_export.build_payload(
+        w, scene, model_data, fit=False, title="t", ui={}, colors={}, system_label=None,
+    )
+    types = set()
+    for entry, packed in zip(scene, payload["actors"]):
+        for key, value in entry.items():
+            if not isinstance(value, np.ndarray):
+                assert packed[key] == value
+                continue
+            types.add(packed[key]["type"])
+            dtype = packed[key]["type"].replace("Array", "").lower()
+            decoded = np.frombuffer(_unpack(packed[key]), dtype=dtype)
+            assert decoded.dtype == value.dtype
+            assert np.array_equal(decoded, value.ravel())
+    assert types == {"Float32Array", "Uint32Array", "Int32Array", "Uint8Array"}
+
+
+def test_page_escapes_hostile_names():
+    _, payload = _payload(names=(HOSTILE,) * 3, title=HOSTILE, system=HOSTILE)
+    page = html_export.render_html(payload, 'var x = "</script>";')
+    block = json.loads(_data_block(page))
+    assert block["title"] == HOSTILE
+    data = json.loads(_unpack(block["data"]))
+    assert data["props"]["lines:0"]["title"] == HOSTILE
+    assert data["systems"][0]["label"] == HOSTILE
+    assert page.count("</script>") == 2   # donnees et script, rien d'autre
+    assert "<img" not in page
+    assert "<title>&lt;/script&gt;&lt;img" in page
+    assert r'var x = "<\/script>";' in page
+
+
+def test_page_loads_nothing_external():
+    _, payload = _payload()
+    page = html_export.render_html(payload, "")
+    assert not re.search(r"\s(src|href)\s*=", page)
+    assert "url(" not in page and "@import" not in page
+    csp = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+           "img-src data: blob:; connect-src blob:")
+    assert f'<meta http-equiv="Content-Security-Policy" content="{csp}">' in page
+    assert page.index("Content-Security-Policy") < page.index("<script")
+    for element_id in ("view", "toolbar", "types", "systems", "props", "error"):
+        assert page.count(f'id="{element_id}"') == 1
+    assert re.findall(r'data-view="(\w+)"', page) == ["fit", "front", "top", "right", "iso"]
+
+
+def test_payload_has_no_local_path():
+    _, payload = _payload(normalized_path=r"C:\Dossier-prive\Projet.fto")
+    page = html_export.render_html(payload, "")
+    decoded = _unpack(payload["data"]).decode("utf-8")
+    for text in (page, decoded):
+        assert "Dossier-prive" not in text and ".fto" not in text
+    assert "<title>Projet</title>" in page
+
+
+def test_write_atomic_writes_utf8_without_newline_translation(tmp_path):
+    target = tmp_path / "page.html"
+    html_export.write_atomic(str(target), "é\n")
+    assert target.read_bytes() == b"\xc3\xa9\n"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_failed_write_keeps_the_old_file_and_no_temp(tmp_path, monkeypatch):
+    target = tmp_path / "page.html"
+    target.write_text("ancien", encoding="utf-8")
+
+    def locked(source, destination):
+        raise PermissionError("verrouille")
+
+    monkeypatch.setattr(html_export.os, "replace", locked)
+    with pytest.raises(PermissionError):
+        html_export.write_atomic(str(target), "nouveau")
+    assert target.read_text(encoding="utf-8") == "ancien"
+    assert list(tmp_path.iterdir()) == [target]

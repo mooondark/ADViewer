@@ -1,14 +1,23 @@
 # -*- coding: utf-8 -*-
-"""Export HTML du modele 3D : extraction en numpy de la scene affichee.
+"""Export HTML du modele 3D : extraction en numpy de la scene affichee,
+donnees jointes, page et ecriture.
 
 Le fichier part chez des clients : rien de masque dans le viewer (elements,
 geometrie coupee, points inutilises) ne doit se retrouver dans le resultat.
 """
 
+import base64
+import gzip
+import html
+import json
+import os
+import string
+
 import numpy as np
 import vtk
 from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
 
+from element_properties import property_sheet
 from viewer_widget import VTKViewerWidget
 
 # (attribut de l'acteur, role, cliquable)
@@ -27,6 +36,71 @@ _ACTORS = (
     ("_support_planar_faces_actor", "support_planar", True),
 )
 _COLORS = "export_colors"
+_PROPS_KEYS = {
+    "lines": "line_properties",
+    "planars": "planar_properties",
+    "load_areas": "load_area_properties",
+    "support_punctual": "punctual_support_properties",
+    "support_linear": "linear_support_properties",
+    "support_planar": "planar_support_properties",
+}
+_ARRAY_TYPES = {
+    np.dtype(np.float32): "Float32Array",
+    np.dtype(np.uint32): "Uint32Array",
+    np.dtype(np.int32): "Int32Array",
+    np.dtype(np.uint8): "Uint8Array",
+}
+# Les textes des titres et boutons (data-ui) sont poses par le script depuis payload.ui.
+_PAGE = string.Template("""<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src blob:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title</title>
+<style>
+html, body { margin: 0; height: 100%; }
+body { display: flex; background: var(--panel); color: var(--fg); font: 13px "Segoe UI", sans-serif; }
+main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+h1 { margin: 0; padding: 8px 12px; font-size: 16px; overflow-wrap: anywhere; }
+h2 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
+#stage { position: relative; flex: 1; min-height: 0; }
+#view { position: absolute; inset: 0; overflow: hidden; }
+#error { position: absolute; top: 12px; left: 12px; right: 12px; padding: 12px; background: var(--panel); border: 1px solid var(--border); }
+#error:empty { display: none; }
+#toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
+button { padding: 4px 12px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+button:hover, button:focus-visible { border-color: var(--accent); }
+aside { width: 320px; display: flex; flex-direction: column; border-left: 1px solid var(--border); }
+section { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+section:first-child { flex: none; }
+</style>
+</head>
+<body>
+<main>
+<h1>$title</h1>
+<div id="stage">
+<div id="view"></div>
+<div id="error" role="alert"></div>
+</div>
+<div id="toolbar">
+<button type="button" data-view="fit" data-ui="html_page_fit"></button>
+<button type="button" data-view="front" data-ui="html_page_front"></button>
+<button type="button" data-view="top" data-ui="html_page_top"></button>
+<button type="button" data-view="right" data-ui="html_page_right"></button>
+<button type="button" data-view="iso" data-ui="html_page_iso"></button>
+</div>
+</main>
+<aside>
+<section><h2 data-ui="html_page_types"></h2><div id="types"></div></section>
+<section><h2 data-ui="html_page_systems"></h2><div id="systems"></div></section>
+<section><h2 data-ui="html_page_properties"></h2><div id="props"></div></section>
+</aside>
+<script type="application/json" id="data">$data</script>
+<script>$bundle</script>
+</body>
+</html>
+""")
 
 
 def _cell_arrays(polydata):
@@ -114,6 +188,12 @@ def _displayed_polydata(viewer, name, role, selection):
         copy.DeepCopy(colors)
         copy.SetName(_COLORS)
         polydata.GetCellData().AddArray(copy)
+
+    # Apres une erreur de construction, l'ancien acteur des profils peut montrer des elements masques depuis.
+    if name == "_profiles_actor":
+        polydata = _select(viewer, polydata, role, {(role, i) for i in viewer._filtered_line_indexes()})
+        if polydata is None:
+            return None
 
     if selection is not None:
         if name == "_planar_edges_actor":
@@ -206,3 +286,93 @@ def exportable_selection(scene: list[dict], selected_items: list[dict]) -> set[t
     aliases.update({alias: "planars" for alias in VTKViewerWidget._PLANAR_ROLE_ALIASES})
     wanted = {(aliases.get(item["role"], item["role"]), int(item["index"])) for item in selected_items}
     return wanted & present_items(scene)
+
+
+def _key(role, index):
+    return "%s:%d" % (role, index)
+
+
+def systems_payload(systems_tree: dict, direct_items: dict, present: set, label) -> list[dict]:
+    """Systemes qui contiennent un element present, avec leurs parents."""
+    nodes = systems_tree.get("nodes") or {}
+
+    def build(eids):
+        out = []
+        for eid in eids:
+            node = nodes.get(eid)
+            if node is None:
+                continue
+            items = [_key(i["role"], i["index"]) for i in direct_items.get(eid) or [] if (i["role"], i["index"]) in present]
+            children = build(sorted(node.get("children") or []))   # ordre de l'arbre du viewer
+            if items or children:
+                out.append({"label": label(node), "items": items, "children": children})
+        return out
+
+    return build(systems_tree.get("roots") or [])
+
+
+def _pack_bytes(raw: bytes) -> str:
+    return base64.b64encode(gzip.compress(raw)).decode("ascii")
+
+
+def _pack(value):
+    if not isinstance(value, np.ndarray):
+        return value
+    return {"type": _ARRAY_TYPES[value.dtype], "b64": _pack_bytes(value.tobytes())}
+
+
+def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, title: str, ui: dict, colors: dict,
+                  system_label) -> dict:
+    """Donnees de la page ; proprietes et systemes limites aux elements presents dans la scene."""
+    present = present_items(scene)
+    data = {
+        "props": {
+            _key(role, index): property_sheet(role, model_data[_PROPS_KEYS[role]][index])
+            for role, index in sorted(present)
+        },
+        "systems": systems_payload(
+            model_data.get("systems_tree") or {}, model_data.get("system_direct_items") or {}, present, system_label,
+        ),
+    }
+    camera = viewer.renderer.GetActiveCamera()
+    return {
+        "title": title,
+        "ui": ui,
+        "colors": {
+            **colors,
+            "selection": list(viewer.selection_color),
+            "background": list(viewer.renderer.GetBackground()),
+        },
+        "camera": {
+            "position": list(camera.GetPosition()),
+            "focalPoint": list(camera.GetFocalPoint()),
+            "viewUp": list(camera.GetViewUp()),
+            "parallel": bool(camera.GetParallelProjection()),
+            "parallelScale": camera.GetParallelScale(),
+            "viewAngle": camera.GetViewAngle(),
+            "fit": fit,
+        },
+        "actors": [{key: _pack(value) for key, value in entry.items()} for entry in scene],
+        "data": {"b64": _pack_bytes(json.dumps(data, ensure_ascii=False).encode("utf-8"))},
+    }
+
+
+def render_html(payload: dict, bundle_js: str) -> str:
+    """Page autonome. Aucun "<" dans les donnees, pour qu'un nom ne puisse pas fermer le bloc."""
+    return _PAGE.substitute(
+        title=html.escape(payload["title"]),
+        data=json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c"),
+        bundle=bundle_js.replace("</script", "<\\/script"),
+    )
+
+
+def write_atomic(path: str, text: str) -> None:
+    """Ecrit sans jamais laisser un fichier tronque (fichier temporaire puis remplacement)."""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
