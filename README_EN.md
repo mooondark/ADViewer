@@ -33,11 +33,6 @@
 - Application in French and English, light and dark themes
 - Built-in help ("Help" menu): list of controls and shortcuts, update check
 
-## Build
-
-- Add the `--add-data "html_viewer/viewer.bundle.js;html_viewer"` option to the PyInstaller command (HTML export viewer).
-- The `html_viewer/viewer.bundle.js` file is committed. The `cd html_viewer && npm install --ignore-scripts && npm run build` command is only needed to modify the viewer.
-
 ## Documentation
 - [Version history](CHANGELOG.md)
 
