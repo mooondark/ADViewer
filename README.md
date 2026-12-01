@@ -20,7 +20,10 @@ Visualiseur 3D pour les modèles Advance Design.
 - Résultats sur appuis (ponctuels, linéaires et surfaciques), résultats sur les voiles (torseurs) et sur les éléments filaires (diagrammes)
 - Export des résultats des filaires au format .xlsx
 - Export au format IFC
-- Export au format HTML : fichier autonome, consultable hors connexion, qui contient le modèle tel qu'affiché, ou la sélection après confirmation ; un clic sur un élément affiche ses propriétés ; les types et les systèmes peuvent être masqués ; les charges, les résultats, la grille et le maillage ne sont pas exportés (les parois affichées le sont)
+- Export au format HTML : un seul fichier, consultable dans un navigateur, hors connexion et sans le viewer
+  - Contenu : le modèle tel qu'affiché, ou la sélection après confirmation (sans les charges, résultats, grille ni maillage ; les parois affichées sont exportées)
+  - Navigation identique au viewer (orbite contrainte), boutons de vue avec les mêmes icônes
+  - Propriétés au clic, masquage par type et par système (arborescence repliable), volets redimensionnables
 - Filtrage / Isolation des élements
 - Enregistrement au format .PNG (HD, Full HD, QHD, 4K ou multiplicateur de la taille de la vue)
 - Arborescence des systèmes structuraux, avec sélection/isolation par système

@@ -19,7 +19,10 @@
 - Results on supports (ponctual, linear and planar), on walls (resultant forces) and on linear elements (diagrams)
 - Linear elements: export results in .xlsx format
 - IFC Export
-- HTML export: standalone file, viewable offline, containing the model as displayed, or the selection after confirmation; clicking an element shows its properties; types and systems can be hidden; loads, results, grid and mesh are not exported (displayed load areas are)
+- HTML export: a single file, viewable in a web browser, offline and without the viewer
+  - Content: the model as displayed, or the selection after confirmation (no loads, results, grid or mesh; displayed load areas are exported)
+  - Same navigation as the viewer (constrained orbit), view buttons with the same icons
+  - Properties on click, hiding by type and by system (collapsible tree), resizable panels
 - Filter / Isolate elements,
 - Save viewport into PNG file (HD, Full HD, QHD, 4K or a multiplier of the view size)
 - Structural system tree, with selection/isolation by system
