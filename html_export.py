@@ -62,7 +62,7 @@ _PAGE = string.Template("""<!doctype html>
 <style>
 html, body { margin: 0; height: 100%; }
 body { display: flex; background: var(--panel); color: var(--fg); font: 13px "Segoe UI", sans-serif; }
-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
 h1 { margin: 0; padding: 8px 12px; font-size: 16px; overflow-wrap: anywhere; }
 h2 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
 #stage { position: relative; flex: 1; min-height: 0; }
@@ -72,11 +72,26 @@ h2 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
 #toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
 button { padding: 4px 12px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
 button:hover, button:focus-visible { border-color: var(--accent); }
-aside { width: 320px; display: flex; flex-direction: column; border-left: 1px solid var(--border); }
+#toolbar button { padding: 3px 6px; }
+#toolbar img { display: block; width: 24px; height: 24px; }
+aside { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; }
+#left { width: 260px; }
+#right { width: 320px; }
+.splitter { flex: none; width: 5px; background: var(--border); cursor: col-resize; touch-action: none; }
+.splitter:hover, .splitter:focus-visible { background: var(--accent); }
 section { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-section:first-child { flex: none; }
-ul { list-style: none; margin: 0; padding-left: 18px; }
-#systems > ul { padding-left: 0; }
+#left section:first-child { flex: none; max-height: 50%; }
+ul { list-style: none; margin: 0; padding: 0; }
+ul ul { margin-left: 5px; }
+ul ul li { position: relative; padding-left: 12px; }
+ul ul li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px dotted var(--dim); }
+ul ul li:last-child::before { bottom: auto; height: 10px; }
+ul ul li::after { content: ""; position: absolute; left: 0; top: 10px; width: 10px; border-top: 1px dotted var(--dim); }
+.node { display: flex; align-items: flex-start; gap: 5px; }
+.node label { min-width: 0; }
+.toggle { flex: none; width: 11px; height: 11px; margin-top: 5px; }
+ul ul span.toggle { height: 0; margin-top: 10px; margin-left: -2px; width: 13px; border-top: 1px dotted var(--dim); }
+button.toggle { padding: 0; font-size: 11px; line-height: 8px; border-color: var(--dim); border-radius: 0; }
 label { display: block; padding: 1px 0; }
 input[type=checkbox] { margin: 0 6px 0 0; vertical-align: middle; accent-color: var(--accent); }
 h3 { margin: 0 0 6px; font-size: 13px; }
@@ -87,6 +102,11 @@ td { padding: 2px 4px; border-bottom: 1px solid var(--border); vertical-align: t
 </style>
 </head>
 <body>
+<aside id="left">
+<section><h2 data-ui="html_page_types"></h2><div id="types"></div></section>
+<section><h2 data-ui="html_page_systems"></h2><div id="systems"></div></section>
+</aside>
+<div class="splitter" data-panel="left" role="separator" aria-orientation="vertical" tabindex="0"></div>
 <main>
 <h1>$title</h1>
 <div id="stage">
@@ -101,9 +121,8 @@ td { padding: 2px 4px; border-bottom: 1px solid var(--border); vertical-align: t
 <button type="button" data-view="iso" data-ui="html_page_iso"></button>
 </div>
 </main>
-<aside>
-<section><h2 data-ui="html_page_types"></h2><div id="types"></div></section>
-<section><h2 data-ui="html_page_systems"></h2><div id="systems"></div></section>
+<div class="splitter" data-panel="right" role="separator" aria-orientation="vertical" tabindex="0"></div>
+<aside id="right">
 <section><h2 data-ui="html_page_properties"></h2><div id="props"></div></section>
 </aside>
 <script type="application/json" id="data">$data</script>
@@ -346,7 +365,7 @@ def _pack(value):
 
 
 def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, title: str, ui: dict, colors: dict,
-                  system_label, unchecked_systems=frozenset()) -> dict:
+                  system_label, unchecked_systems=frozenset(), icons: dict | None = None) -> dict:
     """Donnees de la page ; proprietes et systemes limites aux elements presents dans la scene."""
     present = present_items(scene)
     data = {
@@ -362,6 +381,7 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
     camera = viewer.renderer.GetActiveCamera()
     return {
         "title": title,
+        "icons": icons or {},
         "ui": ui,
         "colors": {
             **colors,

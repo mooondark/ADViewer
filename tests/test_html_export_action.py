@@ -153,6 +153,7 @@ def test_success_writes_the_bundled_page_and_reports_it(monkeypatch):
     payload = seen["build_payload"].return_value
     assert seen["build_payload"].call_args.args == (host.viewer, SCENE, host.current_model_data)
     kwargs = seen["build_payload"].call_args.kwargs
+    assert kwargs["icons"] is host._html_view_icons.return_value
     assert kwargs["colors"] == {"panel": "#1", "fg": "#2", "dim": "#3", "accent": "#4", "border": "#5"}
     assert kwargs["system_label"] is host._system_tree_label
     assert kwargs["unchecked_systems"] is host._unchecked_system_eids.return_value

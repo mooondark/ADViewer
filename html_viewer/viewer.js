@@ -24,6 +24,9 @@ const MAX_ELEVATION = 85;
 const ZOOM_FACTOR = 1.12;
 const DOUBLE_CLICK_MS = 350;
 const DOUBLE_CLICK_PIXELS = 6;
+const PANEL_MIN = 160;   // pixels CSS
+const VIEW_MIN = 200;
+const KEY_STEP = 20;
 // Si les donnees de la page sont illisibles, ses textes le sont aussi.
 const FALLBACK_ERROR = "Impossible d'afficher le modèle. / Unable to display the model.";
 
@@ -186,6 +189,23 @@ function setSystemChecked(path, checked) {
   applyVisibility();
 }
 
+// Boite +/- d'une branche : comme dans le viewer, seules les racines sont depliees a l'ouverture.
+function toggle(node, list, path) {
+  const button = make("button");
+  button.type = "button";
+  button.className = "toggle";
+  button.dataset.path = path.join(".");
+  button.setAttribute("aria-label", node.label);
+  const expand = (open) => {
+    list.hidden = !open;
+    button.textContent = open ? "-" : "+";
+    button.setAttribute("aria-expanded", String(open));
+  };
+  button.addEventListener("click", () => expand(list.hidden));
+  expand(path.length === 1);
+  return button;
+}
+
 function systemsList(nodes, path) {
   const list = make("ul");
   nodes.forEach((node, i) => {
@@ -195,8 +215,14 @@ function systemsList(nodes, path) {
     node.box = checkbox((checked) => setSystemChecked(nodePath, checked));
     node.box.dataset.path = nodePath.join(".");
     label.append(node.box, make("span", node.label));
-    item.append(label);
-    if (node.children.length) item.append(systemsList(node.children, nodePath));
+    const row = make("div");
+    row.className = "node";
+    const children = node.children.length ? systemsList(node.children, nodePath) : null;
+    const mark = children ? toggle(node, children, nodePath) : make("span");
+    mark.classList.add("toggle");
+    row.append(mark, label);
+    item.append(row);
+    if (children) item.append(children);
     list.append(item);
   });
   return list;
@@ -422,6 +448,41 @@ async function pick(x, y) {
   return null;
 }
 
+// Volets redimensionnables : glisser la separation, ou les fleches quand elle a le focus.
+function listenSplitters() {
+  const splitters = [...document.querySelectorAll(".splitter")];
+  for (const splitter of splitters) {
+    const panel = document.getElementById(splitter.dataset.panel);
+    const sign = splitter.dataset.panel === "left" ? 1 : -1;
+    const resize = (width) => {
+      const taken = [...document.querySelectorAll("aside")].filter((a) => a !== panel).reduce((sum, a) => sum + a.offsetWidth, 0)
+        + splitters.reduce((sum, s) => sum + s.offsetWidth, 0);
+      panel.style.width = `${Math.max(PANEL_MIN, Math.min(width, window.innerWidth - taken - VIEW_MIN))}px`;
+    };
+    let start = null;
+    splitter.setAttribute("aria-label", panel.querySelector("h2").textContent);
+    splitter.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();   // pas de selection de texte pendant le glisser
+      splitter.setPointerCapture(event.pointerId);
+      start = { x: event.clientX, width: panel.offsetWidth };
+    });
+    splitter.addEventListener("pointermove", (event) => {
+      if (start) resize(start.width + sign * (event.clientX - start.x));
+    });
+    splitter.addEventListener("lostpointercapture", () => {
+      start = null;
+    });
+    splitter.addEventListener("keydown", (event) => {
+      const step = { ArrowLeft: -KEY_STEP, ArrowRight: KEY_STEP }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      resize(panel.offsetWidth + sign * step);
+    });
+  }
+  new ResizeObserver(() => grw.resize()).observe(view);
+}
+
 function listenClicks() {
   let down = null;
   view.addEventListener("pointerdown", (event) => {
@@ -489,9 +550,18 @@ async function init() {
   buildPanels();
   for (const button of document.querySelectorAll("[data-view]")) {
     button.addEventListener("click", () => setView(button.dataset.view));
+    const icon = payload.icons[button.dataset.view];
+    if (!icon) continue;   // sans icone, le libelle reste
+    const image = make("img");
+    image.src = icon;
+    image.alt = "";
+    button.title = button.textContent;
+    button.setAttribute("aria-label", button.textContent);
+    button.replaceChildren(image);
   }
   listenClicks();
   listenNavigation();
+  listenSplitters();
   applyVisibility();
 }
 

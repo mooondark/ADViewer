@@ -33,7 +33,7 @@ except ImportError as e:
     raise RuntimeError("Le module 'requests' est requis. Installez les dépendances de l'application avant l'exécution.") from e
 
 try:
-    from PySide6.QtCore import Qt, QThread, Signal, Slot, QTranslator, QLibraryInfo, QSize, QTimer, QPoint, QRectF, QEvent, QEventLoop
+    from PySide6.QtCore import Qt, QThread, Signal, Slot, QTranslator, QLibraryInfo, QSize, QTimer, QPoint, QRectF, QEvent, QEventLoop, QByteArray, QBuffer, QIODevice
     from PySide6.QtGui import QAction, QActionGroup, QTextCursor, QColor, QIcon, QPixmap, QPainter, QPen, QKeySequence, QShortcut, QPainterPath, QBrush, QPolygonF, QCursor
     from PySide6.QtWidgets import (
         QApplication, QMainWindow, QWidget, QFileDialog, QFrame, QLabel, QGraphicsOpacityEffect,
@@ -2986,6 +2986,21 @@ class MainWindow(QMainWindow):
             active = self.isolate_btn.isChecked()
             self._apply_isolate_button_icon(active)
 
+    # Boutons de vue de la page exportee : (nom dans la page, icone du viewer)
+    _HTML_VIEW_ICONS = (("fit", "zoom_etendu"), ("front", "front_back"), ("top", "top_bottom"),
+                        ("right", "left_right"), ("iso", "iso"))
+
+    def _html_view_icons(self) -> dict:
+        """Icones des boutons de vue en data URL PNG, dans le theme courant."""
+        urls = {}
+        for name, kind in self._HTML_VIEW_ICONS:
+            data = QByteArray()
+            buffer = QBuffer(data)
+            buffer.open(QIODevice.WriteOnly)
+            self._make_view_icon(kind).pixmap(48, 48).save(buffer, "PNG")
+            urls[name] = "data:image/png;base64," + bytes(data.toBase64()).decode("ascii")
+        return urls
+
     def _setup_view_button(self, button, kind: str, tooltip: str):
         button.setText("")
         button.setToolTip(tooltip)
@@ -5828,6 +5843,7 @@ class MainWindow(QMainWindow):
                     colors=dict(zip(("panel", "fg", "dim", "accent", "border"), self._ribbon_colors())),
                     system_label=self._system_tree_label,
                     unchecked_systems=self._unchecked_system_eids(),
+                    icons=self._html_view_icons(),
                 )
                 html_export.write_atomic(out_path, html_export.render_html(payload, bundle))
             finally:

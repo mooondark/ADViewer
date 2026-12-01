@@ -125,6 +125,73 @@ async function checkCorrupted(browser, file) {
   console.log("check OK : donnees illisibles");
 }
 
+// Volets : Types et Systemes a gauche, Proprietes a droite, redimensionnables ; la vue suit.
+async function checkPanels(page, key) {
+  const layout = () => page.evaluate(() => {
+    const box = (id) => document.getElementById(id).getBoundingClientRect().toJSON();
+    const canvas = document.querySelector("#view canvas");
+    return {
+      left: box("left"), view: box("view"), right: box("right"), window: innerWidth,
+      canvas: [canvas.width, canvas.height], ratio: devicePixelRatio,
+      inLeft: ["types", "systems"].every((id) => document.querySelector(`#left #${id}`)),
+      inRight: !!document.querySelector("#right #props"),
+    };
+  });
+  const resized = () => page.waitForFunction(() => {
+    const view = document.getElementById("view");
+    return Math.abs(view.querySelector("canvas").width - view.clientWidth * devicePixelRatio) <= 1;
+  }, { timeout: 3000 });
+  const grab = async (panel, dx) => {
+    const r = await page.$eval(`.splitter[data-panel="${panel}"]`, (el) => el.getBoundingClientRect().toJSON());
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y, { steps: 4 });
+    await page.mouse.up();
+    await resized();
+  };
+  const close = (a, b, label) => assert.ok(Math.abs(a - b) <= 1.5, `${label} : ${a} au lieu de ${b}`);
+
+  const a = await layout();
+  assert.ok(a.inLeft && a.inRight);
+  assert.ok(a.left.right <= a.view.left && a.view.right <= a.right.left);
+  const camera = await page.evaluate(() => ADV.camera());
+  await grab("left", 80);
+  const b = await layout();
+  close(b.left.width, a.left.width + 80, "volet gauche");
+  close(b.view.width, a.view.width - 80, "vue");
+  close(b.right.width, a.right.width, "volet droit inchange");
+  await grab("right", -60);
+  const c = await layout();
+  close(c.right.width, a.right.width + 60, "volet droit");
+  close(c.left.width, b.left.width, "volet gauche inchange");
+  close(c.canvas[0], c.view.width * c.ratio, "canvas largeur");
+  close(c.canvas[1], c.view.height * c.ratio, "canvas hauteur");
+  assert.deepEqual(await page.evaluate(() => ADV.camera()), camera, "redimensionner ne tourne pas la vue");
+  // le clic reste juste apres redimensionnement (vue retrecie : on recadre avant de viser)
+  await page.click('[data-view="iso"]');
+  const [px, py] = await page.evaluate((p) => ADV.project(p), key[1]);
+  await page.mouse.click(c.view.left + px, c.view.top + py);
+  await page.waitForFunction((k) => ADV.selected() === k, { timeout: 3000 }, key[0]);
+  // bornes : un volet garde 160 px, la vue 200 px
+  await grab("left", -2000);
+  close((await layout()).left.width, 160, "minimum");
+  await grab("left", 2000);
+  close((await layout()).view.width, 200, "vue minimale");
+  // clavier
+  await grab("left", -2000);
+  await page.focus('.splitter[data-panel="left"]');
+  await page.keyboard.press("ArrowRight");
+  await resized();
+  close((await layout()).left.width, 180, "fleche");
+  assert.ok(await page.$$eval(".splitter", (list) => list.every((el) => el.getAttribute("aria-label"))));
+  // fenetre etroite : les volets cedent, rien ne deborde
+  await page.setViewport({ width: 420, height: 600, deviceScaleFactor: 1.5 });
+  await resized();
+  assert.ok((await layout()).right.right <= 421, "debordement");
+}
+
 async function checkPage(browser, file) {
   const { payload, data } = readPage(file);
   const centers = targets(payload);
@@ -154,6 +221,15 @@ async function checkPage(browser, file) {
   assert.deepEqual(await page.evaluate(() => window.cspViolations), []);
   assert.equal(await page.$eval("#error", (el) => el.textContent), "");
   await page.screenshot({ path: file.replace(/\.html$/, ".png") });
+
+  // boutons de vue : icone du viewer, libelle en infobulle et pour les lecteurs d'ecran
+  const buttons = await page.$$eval("#toolbar button", (list) => list.map((b) => [
+    b.dataset.view, b.querySelector("img")?.naturalWidth > 0, b.textContent, b.title, b.getAttribute("aria-label"),
+  ]));
+  assert.deepEqual(buttons, ["fit", "front", "top", "right", "iso"].map((name) => {
+    const label = payload.ui[`html_page_${name}`];
+    return [name, true, "", label, label];
+  }));
 
   const view = await page.$eval("#view", (el) => {
     const r = el.getBoundingClientRect();
@@ -272,7 +348,9 @@ async function checkPage(browser, file) {
   // nom hostile
   assert.ok((await page.$eval("#systems", (el) => el.textContent)).includes(HOSTILE));
   assert.equal(await page.evaluate(() => typeof window.hacked), "undefined");
-  assert.equal(await page.evaluate(() => document.querySelectorAll("img").length), 0);
+  assert.equal(await page.evaluate(() => document.querySelectorAll("img:not(#toolbar img)").length), 0);
+
+  await checkPanels(page, ["support_punctual:0", centers.get("support_punctual:0")]);
 
   // reseau, erreurs sur toute la session
   assert.deepEqual(requests.filter((url) => /^(https?|wss?):/i.test(url)), []);
@@ -390,6 +468,56 @@ async function checkCamera(browser, file, parallel) {
   console.log(`check OK : navigation (${parallel ? "parallele" : "perspective"})`);
 }
 
+// Arbre des systemes comme dans le viewer : racines depliees, sous-systemes repliables.
+async function checkTree(browser, file) {
+  const { payload, data } = readPage(file);
+  data.systems[0].children[0].children.push({ label: "Sous-niveau", items: [], children: [], checked: true, pruned: [] });
+  payload.data.b64 = zlib.gzipSync(JSON.stringify(data)).toString("base64");
+  const html = fs.readFileSync(file, "utf8");
+  const start = html.indexOf(">", html.indexOf('<script type="application/json" id="data">')) + 1;
+  const copy = path.join(OUT, "arbre.html");
+  const json = JSON.stringify(payload).replaceAll("<", String.fromCharCode(92) + "u003c");
+  fs.writeFileSync(copy, html.slice(0, start) + json + html.slice(html.indexOf("</script>", start)));
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewport({ width: 1280, height: 800 });
+  await page.goto(pathToFileURL(copy).href);
+  await page.evaluate(() => window.ADV.ready);
+  const toggle = (p) => `#systems button[data-path="${p}"]`;
+  const shown = (p) => page.$eval(`#systems input[data-path="${p}"]`, (el) => el.checkVisibility());
+  const open = (p) => page.$eval(toggle(p), (el) => [el.getAttribute("aria-expanded"), el.textContent]);
+  const boxes = () => page.$$eval("#systems input", (list) => list.map((el) => [el.checked, el.indeterminate]));
+
+  // ouverture : racines depliees, le reste replie ; pas de bouton sur une feuille
+  assert.deepEqual(await open("0"), ["true", "-"]);
+  assert.deepEqual(await open("0.0"), ["false", "+"]);
+  assert.deepEqual([await shown("0.0"), await shown("0.1"), await shown("0.0.0")], [true, true, false]);
+  for (const leaf of ["0.1", "0.0.0", "1.0"]) assert.equal(await page.$(toggle(leaf)), null, leaf);
+  assert.ok(await page.$$eval("#systems button", (list) => list.every((el) => el.getAttribute("aria-label"))));
+  const states = await boxes();
+  const cells = await page.evaluate(() => ADV.counts());
+  await page.click(toggle("0.0"));
+  assert.deepEqual(await open("0.0"), ["true", "-"]);
+  assert.ok(await shown("0.0.0"));
+  // replier la racine garde l'etat des branches
+  await page.click(toggle("0"));
+  assert.deepEqual([await shown("0"), await shown("0.0"), await shown("0.0.0")], [true, false, false]);
+  await page.focus(toggle("0"));
+  await page.keyboard.press("Enter");
+  assert.ok(await shown("0.0.0"));
+  assert.deepEqual(await boxes(), states);
+  assert.deepEqual(await page.evaluate(() => ADV.counts()), cells);
+  // cocher un parent replie agit sur ses descendants
+  await page.click(toggle("0.0"));
+  await page.click('#systems input[data-path="0"]');
+  assert.deepEqual(await page.$eval('#systems input[data-path="0.0.0"]', (el) => [el.checked, el.checkVisibility()]), [false, false]);
+  await page.screenshot({ path: path.join(OUT, "arbre.png") });
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("check OK : arbre des systemes");
+}
+
 async function main() {
   await checkLogic();
   const files = process.argv[2] ? [process.argv[2]] : MODES.map(makeFixture);
@@ -397,6 +525,7 @@ async function main() {
   try {
     for (const file of files) await checkPage(browser, file);
     await checkCorrupted(browser, files[0]);
+    await checkTree(browser, files[0]);
     for (const parallel of [true, false]) await checkCamera(browser, files[0], parallel);
   } finally {
     await browser.close();

@@ -24,6 +24,10 @@ UI = {
     "html_type_support_planar": "Appuis surfaciques",
 }
 UNCHECKED = {6}
+# Image d'un pixel : les vraies icones viennent du viewer (main_window._html_view_icons).
+PIXEL = ("data:image/png;base64,"
+         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+ICONS = {name: PIXEL for name in ("fit", "front", "top", "right", "iso")}
 COLORS = {"panel": "#202124", "fg": "#e8eaed", "dim": "#9aa0a6", "accent": "#8ab4f8", "border": "#3c4043"}
 SECTIONS = {1: {"name": "IPE 300", "type": "I_SYMETRIC"}, 2: {"name": "CHS 114.3x5", "type": "CIRCULAR_TUBE"},
             3: {"name": "RECT 30 20"}}
@@ -76,7 +80,7 @@ def main(out, mode="profiles_hidden"):
     scene = html_export.collect_scene(viewer)
     payload = html_export.build_payload(
         viewer, scene, data, fit=False, title="Modèle d'essai", ui=UI, colors=COLORS,
-        system_label=lambda node: node["name"], unchecked_systems=UNCHECKED,
+        system_label=lambda node: node["name"], unchecked_systems=UNCHECKED, icons=ICONS,
     )
     with open(os.path.join(HERE, "viewer.bundle.js"), encoding="utf-8") as f:
         bundle = f.read()
