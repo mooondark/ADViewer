@@ -294,6 +294,23 @@ def test_orbit_turns_around_the_focal_point_and_clamps_the_elevation():
     assert renders == [1, 1]
 
 
+@pytest.mark.parametrize("height, up", [(10, (0, 1, 0)), (-10, (0, -1, 0))])   # dessus, dessous
+def test_middle_double_click_fit_keeps_a_valid_view_up_along_z(height, up):
+    style, cam, renders = _orbit_style()
+    cam.SetPosition(0, 0, height)
+    cam.SetViewUp(*up)
+    style._fit_current_renderer()
+    assert cam.GetViewUp() == pytest.approx(up)
+    assert renders == [1]
+
+
+def test_middle_double_click_fit_straightens_a_tilted_view():
+    style, cam, _ = _orbit_style()
+    cam.SetViewUp(0, 1, 1)
+    style._fit_current_renderer()
+    assert cam.GetViewUp() == pytest.approx((0, 0, 1))
+
+
 def test_pan_moves_position_and_focal_point_together():
     style, cam, renders = _orbit_style()
     before = (cam.GetPosition(), cam.GetFocalPoint())

@@ -7,10 +7,12 @@
 ### FR
 - Nouveau : export HTML (onglet Accueil > Export > HTML) : fichier autonome, consultable hors connexion, qui contient le modèle tel qu'affiché, ou la sélection après confirmation ; un clic sur un élément affiche ses propriétés ; les types et les systèmes peuvent être masqués ; les charges, les résultats, la grille et le maillage ne sont pas exportés (les parois affichées le sont).
 - Correction : quand un élément filaire sans géométrie précédait d'autres barres, décocher un système masquait des barres décalées.
+- Correction : le double clic du milieu (ajuster) en vue de dessus ou de dessous ne produit plus une caméra invalide.
 
 ### EN
 - New: HTML export (Home tab > Export > HTML): standalone file, viewable offline, containing the model as displayed, or the selection after confirmation; clicking an element shows its properties; types and systems can be hidden; loads, results, grid and mesh are not exported (displayed load areas are).
 - Fix: when a linear element without geometry came before other bars, unchecking a system hid shifted bars.
+- Fix: middle double click (fit) in top or bottom view no longer produces an invalid camera.
 
 ## 2.26
 

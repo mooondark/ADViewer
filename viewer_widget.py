@@ -523,7 +523,9 @@ class ConstrainedOrbitStyle(vtk.vtkInteractorStyleUser):
             return
 
         camera = renderer.GetActiveCamera()
-        camera.SetViewUp(0.0, 0.0, 1.0)
+        # Vue de dessus ou de dessous : Z est l'axe de visee, la verticale actuelle reste.
+        if abs(camera.GetDirectionOfProjection()[2]) < 0.999:
+            camera.SetViewUp(0.0, 0.0, 1.0)
         camera.OrthogonalizeViewUp()
         renderer.ResetCamera()
         renderer.ResetCameraClippingRange()
