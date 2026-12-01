@@ -77,8 +77,6 @@ def main(out):
     with open(os.path.join(HERE, "viewer.bundle.js"), encoding="utf-8") as f:
         bundle = f.read()
     html_export.write_atomic(out, html_export.render_html(payload, bundle))
-    for entry in scene:
-        print(entry["name"], entry["role"], entry["colors"] is not None, entry["normals"] is not None)
     viewer.close()
 
 
