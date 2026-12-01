@@ -110,6 +110,7 @@ from viewer_widget import *
 
 import display_units
 import element_properties
+import html_export
 import model_check as mc
 from model_check_ui import ModelCheckController
 
@@ -2669,6 +2670,36 @@ class MainWindow(QMainWindow):
             'IDAgMSAwIDAgMzBNNjUgMjYzaDE1OU02NSAyOTdoODEiLz4KICA8L2c+Cjwvc3Zn'
             'Pgo='
         ),
+        "export_html": (
+            'PHN2ZyBmaWxsPSIjMDAwMDAwIiBoZWlnaHQ9IjgwMCIgd2lkdGg9IjgwMCIgeG1s'
+            'bnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgNDgy'
+            'LjEzOSA0ODIuMTM5IiB4bWw6c3BhY2U9InByZXNlcnZlIj4NCiAgPHBhdGggZD0i'
+            'TTMxNS40NTkgMEgxMjEuODEyYy0yOC4yOSAwLTUxLjMxNSAyMy4wNDEtNTEuMzE1'
+            'IDUxLjMxNHYxODkuNzU1aC01LjAxM2MtMTEuNDE4IDAtMjAuNjc3IDkuMjUxLTIw'
+            'LjY3NyAyMC42Nzl2MTI1LjQwNGMwIDExLjQyNiA5LjI1OSAyMC42NzcgMjAuNjc3'
+            'IDIwLjY3N2g1LjAxM3YyMi45OTRjMCAyOC4zMDYgMjMuMDI1IDUxLjMxNSA1MS4z'
+            'MTUgNTEuMzE1aDI2NC4yMjFjMjguMjc1IDAgNTEuMy0yMy4wMSA1MS4zLTUxLjMx'
+            'NVYxMjEuNDQ5ek02Ny4xOTQgMzY0Ljc1N3YtNzYuMTg1aDE3LjMwNHYyOS4yODFo'
+            'MjguMzd2LTI5LjI4MWgxNy4xNzh2NzYuMTg1aC0xNy4xNzhWMzMyLjg5aC0yOC4z'
+            'N3YzMS44Njd6bTMxOC44MzggODUuOTU2aC0yNjQuMjJjLTEwLjk1NSAwLTE5Ljg3'
+            'NC04LjkyLTE5Ljg3NC0xOS44OXYtMjIuOTk0SDM0OC4yNGMxMS40MTggMCAyMC42'
+            'NzktOS4yNTEgMjAuNjc5LTIwLjY3N1YyNjEuNzQ4YzAtMTEuNDI4LTkuMjYxLTIw'
+            'LjY3OS0yMC42NzktMjAuNjc5SDEwMS45MzhWNTEuMzE0YzAtMTAuOTM3IDguOTE5'
+            'LTE5Ljg1NyAxOS44NzQtMTkuODU3bDE4MS44OS0uMTg5djY3LjIzM2MwIDE5LjYz'
+            'OCAxNS45MzQgMzUuNTg3IDM1LjU4NSAzNS41ODdsNjUuODYzLS4xODkuNzQgMjk2'
+            'LjkyNGMuMDAxIDEwLjk3LTguOTA0IDE5Ljg5LTE5Ljg1OCAxOS44OW0tMjQ2Ljc1'
+            'LTE0Ny42NzV2LTE0LjQ2Nmg1OC41NDl2MTQuNDY2aC0yMC44MDR2NjEuNzE5aC0x'
+            'Ny4yOXYtNjEuNzE5em02NS41MTQgNjEuNzE5IDQuODU1LTc2LjE4NWgyMi45NDhs'
+            'Ny40NTQgMjUuNDM2YzIuMzggOC44MTEgNC43NTkgMTguMzE0IDYuNDQ2IDI3LjIz'
+            'M2guMzQ3YzIuMTQzLTguODEgNC43NDQtMTguODY0IDcuMjM0LTI3LjM0M2w4LjEz'
+            'My0yNS4zMjZoMjIuNDg5bDQuMTkzIDc2LjE4NWgtMTYuODQ5bC0xLjEzNS0yOS4x'
+            'NTdjLS4zMy05LjE1Ny0uNjc4LTIwLjIzNi0uNjc4LTMxLjMxNWgtLjMzMWMtMi4z'
+            'NzkgOS43MjQtNS41NDcgMjAuNTY3LTguNDc5IDI5LjUwM2wtOS4yNjcgMjkuNzI1'
+            'aC0xMy40NTlsLTguMTMyLTI5LjUwNGMtMi40OTEtOC45Mi01LjA5LTE5Ljc3OS02'
+            'LjkwMy0yOS43MjRoLS4yMjFjLS40NTcgMTAuMjkyLS43ODggMjIuMDQ4LTEuMzU1'
+            'IDMxLjUzNmwtMS4zNTUgMjguOTM2em0xNDQuODUzLTE0LjQ2OHYxNC40NjhoLTQ3'
+            'LjU5NnYtNzYuMTg1aDE3LjMwNnY2MS43MTd6Ii8+DQo8L3N2Zz4NCg=='
+        ),
         "settings_styles": (
             'PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz48IS0tIFVwbG9h'
             'ZGVkIHRvOiBTVkcgUmVwbywgd3d3LnN2Z3JlcG8uY29tLCBHZW5lcmF0b3I6IFNW'
@@ -3263,6 +3294,8 @@ class MainWindow(QMainWindow):
         self.act_close.triggered.connect(self.close_current_project)
         self.act_export_ifc = QAction(tr_ui("menu_export_ifc"), self)
         self.act_export_ifc.triggered.connect(self.export_ifc_from_viewer)
+        self.act_export_html = QAction(tr_ui("menu_export_html"), self)
+        self.act_export_html.triggered.connect(self.export_html_from_viewer)
         # raccourcis de l'ancien menu Fichier
         QShortcut(QKeySequence("Ctrl+O"), self, self.browse_fto)
         QShortcut(QKeySequence("Ctrl+Q"), self, self.close)
@@ -3290,6 +3323,7 @@ class MainWindow(QMainWindow):
                 ]),
                 (r("ribbon_group_export"), [
                     (r("ribbon_ifc"), self.act_export_ifc),
+                    (r("ribbon_html"), self.act_export_html),
                 ]),
             ]),
             (r("ribbon_tab_view"), [
@@ -3422,6 +3456,7 @@ class MainWindow(QMainWindow):
                           (getattr(self, "act_api_server", None), "settings_api_server"),
                           (getattr(self, "act_api_url", None), "settings_api_url"),
                           (getattr(self, "act_export_ifc", None), "export_ifc"),
+                          (getattr(self, "act_export_html", None), "export_html"),
                           (getattr(self, "act_help_controls", None), "help_controls"),
                           (getattr(self, "act_help_update", None), "help_update"),
                           (getattr(self, "act_help_about", None), "help_about")):
@@ -5716,6 +5751,71 @@ class MainWindow(QMainWindow):
         self.log(tr_log("ifc_export_failed", details=details), "error")
         self._set_analysis_results_output_message(tr_ui("export_ifc_failed", details=details))
         QMessageBox.critical(self, tr_ui("export_ifc_title"), tr_ui("export_ifc_failed", details=details))
+
+    def export_html_from_viewer(self):
+        title = tr_ui("export_html_title")
+        model_data = self.current_model_data
+        if model_data is None:
+            QMessageBox.warning(self, title, tr_ui("export_html_no_model"))
+            return
+        if self._profiles_worker is not None:
+            QMessageBox.warning(self, title, tr_ui("export_html_busy"))
+            return
+        try:
+            scene = html_export.collect_scene(self.viewer)
+            if not scene:
+                QMessageBox.warning(self, title, tr_ui("export_html_empty"))
+                return
+            chosen = html_export.exportable_selection(scene, self.viewer.get_selected_items() or [])
+            limit = False
+            if chosen:
+                answer = QMessageBox.question(
+                    self, title, tr_ui("export_html_ask_selection", count=len(chosen)),
+                    QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.Yes,
+                )
+                if answer == QMessageBox.Cancel:
+                    return
+                limit = answer == QMessageBox.Yes
+                if limit:
+                    scene = html_export.collect_scene(self.viewer, chosen)
+
+            path = model_data.get("normalized_path") or ""
+            stem = os.path.splitext(path)[0]
+            out_path, _ = QFileDialog.getSaveFileName(
+                self, title, stem + ".html" if stem else "export.html", tr_ui("export_html_filter"),
+            )
+            if not out_path:
+                return
+            self.log(tr_ui("export_html_scope_selection", count=len(chosen)) if limit
+                     else tr_ui("export_html_scope_displayed"), "info")
+
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                with open(resource_path(os.path.join("html_viewer", "viewer.bundle.js")), encoding="utf-8") as f:
+                    bundle = f.read()
+                payload = html_export.build_payload(
+                    self.viewer, scene, model_data,
+                    fit=limit,
+                    title=os.path.basename(stem) or "export",
+                    ui={key: tr_ui(key) for key in viewer_config.lang_fr.MSG_UI
+                        if key.startswith(("html_page_", "html_type_"))},
+                    colors=dict(zip(("panel", "fg", "dim", "accent", "border"), self._ribbon_colors())),
+                    system_label=self._system_tree_label,
+                )
+                html_export.write_atomic(out_path, html_export.render_html(payload, bundle))
+            finally:
+                QApplication.restoreOverrideCursor()
+        except Exception as exc:
+            message = tr_ui("export_html_failed", details=str(exc) or type(exc).__name__)
+            self.log(message, "error")
+            self._set_analysis_results_output_message(message)
+            QMessageBox.critical(self, title, message)
+            return
+
+        message = tr_ui("export_html_success", path=normalize_windows_path(out_path))
+        self.log(message, "info")
+        self._set_analysis_results_output_message(message)
+        QMessageBox.information(self, title, message)
 
     def apply_analysis_results(self):
         self.current_linear_diagram_payload = None

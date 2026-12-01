@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Fenetre principale : configuration, charges, ruban et etat de l'API (config.ini dans un dossier temporaire)."""
 
+import base64
 import configparser
 import os
 import sys
@@ -330,6 +331,25 @@ def test_embedded_svg_icons_are_black_in_the_light_theme_and_white_in_the_dark_t
     assert _opaque_colors(window._file_svg_icon("help_about")) == {0x000000}
     monkeypatch.setattr(window, "theme_name", "dark")
     assert _opaque_colors(window._file_svg_icon("help_about")) == {0xFFFFFF}
+
+
+def test_html_export_button_follows_ifc(window, monkeypatch):
+    home = window.ribbon.bridge.model[0]
+    group = next(g for g in home["groups"] if g["title"] == tr_ui("ribbon_group_export"))
+    assert [i["label"] for i in group["items"]] == [tr_ui("ribbon_ifc"), tr_ui("ribbon_html")]
+    assert group["items"][1]["id"] == _key(window, window.act_export_html)
+    for theme, color in (("light", 0x000000), ("dark", 0xFFFFFF)):
+        window.apply_theme(theme)
+        assert _opaque_colors(window.act_export_html.icon()) == {color}
+    called = []
+    monkeypatch.setattr(mw.QMessageBox, "warning", lambda parent, title, text: called.append(text))
+    window.ribbon.bridge.trigger(group["items"][1]["id"])
+    assert called == [tr_ui("export_html_no_model")]
+
+
+def test_html_icon_declares_a_recolorable_fill():
+    svg = base64.b64decode("".join(mw.MainWindow._SVG_VECTOR_DATA["export_html"]))
+    assert b'fill="#000000"' in svg
 
 
 def _max_alpha(button):

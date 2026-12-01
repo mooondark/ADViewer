@@ -1,0 +1,179 @@
+# -*- coding: utf-8 -*-
+"""Action d'export HTML de la fenetre principale : refus, portee, dialogues et erreurs (hote simule)."""
+
+import os
+import sys
+from unittest.mock import MagicMock
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+pytest.importorskip("PySide6")
+
+import main_window as mw
+from viewer_config import tr_ui
+
+SCENE = [{"role": "lines", "element_index": np.array([0, 1])}]
+CHOSEN = [{"role": "lines", "index": 1}]
+
+
+def _host(selected=(), **attributes):
+    attributes.setdefault("current_model_data", {"normalized_path": r"C:\x\m.fto"})
+    attributes.setdefault("_profiles_worker", None)
+    host = MagicMock(**attributes)
+    host.fto_edit.text.return_value = r"C:\autre\champ.fto"
+    host.viewer.get_selected_items.return_value = list(selected)
+    host._ribbon_colors.return_value = ("#1", "#2", "#3", "#4", "#5")
+    return host
+
+
+def _export(monkeypatch, host, save_to=r"C:\x\out.html", answer="Yes", scene=SCENE, collect_error=None, write_error=None):
+    seen = {"dialog": [], "question": [], "warning": [], "critical": [], "information": [], "cursor": []}
+    monkeypatch.setattr(mw.QFileDialog, "getSaveFileName", lambda *a: seen["dialog"].append(a[2]) or (save_to, ""))
+    monkeypatch.setattr(
+        mw.QMessageBox, "question",
+        lambda parent, title, text, buttons, default: seen["question"].append((text, buttons, default))
+        or getattr(mw.QMessageBox, answer),
+    )
+    for kind in ("warning", "critical", "information"):
+        monkeypatch.setattr(
+            mw.QMessageBox, kind,
+            lambda parent, title, text, kind=kind: seen[kind].append(text) or seen["cursor"].append(kind),
+        )
+    monkeypatch.setattr(mw.QApplication, "setOverrideCursor", lambda *a: seen["cursor"].append("wait"))
+    monkeypatch.setattr(mw.QApplication, "restoreOverrideCursor", lambda *a: seen["cursor"].append("restore"))
+    fakes = {
+        "collect_scene": MagicMock(return_value=scene, side_effect=collect_error),
+        "build_payload": MagicMock(),
+        "render_html": MagicMock(return_value="<html>"),
+        "write_atomic": MagicMock(side_effect=write_error),
+    }
+    for name, fake in fakes.items():
+        monkeypatch.setattr(mw.html_export, name, fake)
+        seen[name] = fake
+    mw.MainWindow.export_html_from_viewer(host)
+    return seen
+
+
+def _logged(host):
+    return [c.args for c in host.log.call_args_list]
+
+
+def test_no_model_warns_and_writes_nothing(monkeypatch):
+    seen = _export(monkeypatch, _host(CHOSEN, current_model_data=None))
+    assert seen["warning"] == [tr_ui("export_html_no_model")]
+    assert seen["question"] == [] and seen["dialog"] == []
+    assert not seen["collect_scene"].called and not seen["write_atomic"].called
+
+
+def test_profiles_build_in_progress_refuses(monkeypatch):
+    seen = _export(monkeypatch, _host(CHOSEN, _profiles_worker=object()))
+    assert seen["warning"] == [tr_ui("export_html_busy")]
+    assert seen["question"] == [] and seen["dialog"] == [] and not seen["write_atomic"].called
+
+
+def test_nothing_displayed_writes_nothing(monkeypatch):
+    seen = _export(monkeypatch, _host(CHOSEN), scene=[])
+    assert seen["warning"] == [tr_ui("export_html_empty")]
+    assert seen["question"] == [] and seen["dialog"] == [] and not seen["write_atomic"].called
+
+
+@pytest.mark.parametrize("selected", [[], [{"role": "planars", "index": 0}]])
+def test_no_exportable_selection_asks_nothing(monkeypatch, selected):
+    seen = _export(monkeypatch, _host(selected))
+    assert seen["question"] == []
+    assert seen["collect_scene"].call_count == 1
+    assert seen["build_payload"].call_args.kwargs["fit"] is False
+    assert seen["write_atomic"].called
+
+
+def test_yes_limits_to_the_selection(monkeypatch):
+    host = _host(CHOSEN + [{"role": "planars", "index": 7}])
+    seen = _export(monkeypatch, host)
+    buttons = mw.QMessageBox.Yes | mw.QMessageBox.No | mw.QMessageBox.Cancel
+    assert seen["question"] == [(tr_ui("export_html_ask_selection", count=1), buttons, mw.QMessageBox.Yes)]
+    assert [c.args for c in seen["collect_scene"].call_args_list] == [(host.viewer,), (host.viewer, {("lines", 1)})]
+    assert seen["build_payload"].call_args.kwargs["fit"] is True
+    assert (tr_ui("export_html_scope_selection", count=1), "info") in _logged(host)
+
+
+def test_no_exports_everything_displayed(monkeypatch):
+    host = _host(CHOSEN)
+    seen = _export(monkeypatch, host, answer="No")
+    assert seen["collect_scene"].call_count == 1
+    assert seen["build_payload"].call_args.kwargs["fit"] is False
+    assert (tr_ui("export_html_scope_displayed"), "info") in _logged(host)
+
+
+def test_cancel_exports_nothing(monkeypatch):
+    seen = _export(monkeypatch, _host(CHOSEN), answer="Cancel")
+    assert seen["dialog"] == [] and not seen["write_atomic"].called
+
+
+@pytest.mark.parametrize("path, suggested, title", [
+    (r"C:\x\m.fto", r"C:\x\m.html", "m"),
+    ("", "export.html", "export"),
+])
+def test_default_name_and_title_come_from_the_loaded_project(monkeypatch, path, suggested, title):
+    seen = _export(monkeypatch, _host(current_model_data={"normalized_path": path}))
+    assert seen["dialog"] == [suggested]
+    assert seen["build_payload"].call_args.kwargs["title"] == title
+
+
+def test_dismissed_save_dialog_writes_nothing(monkeypatch):
+    host = _host()
+    seen = _export(monkeypatch, host, save_to="")
+    assert not seen["build_payload"].called and not seen["write_atomic"].called
+    assert seen["cursor"] == [] and _logged(host) == []
+
+
+def test_success_writes_the_bundled_page_and_reports_it(monkeypatch):
+    host = _host()
+    seen = _export(monkeypatch, host)
+    payload = seen["build_payload"].return_value
+    assert seen["build_payload"].call_args.args == (host.viewer, SCENE, host.current_model_data)
+    kwargs = seen["build_payload"].call_args.kwargs
+    assert kwargs["colors"] == {"panel": "#1", "fg": "#2", "dim": "#3", "accent": "#4", "border": "#5"}
+    assert kwargs["system_label"] is host._system_tree_label
+    assert kwargs["ui"] == {k: tr_ui(k) for k in mw.lang_fr.MSG_UI if k.startswith(("html_page_", "html_type_"))}
+    assert len(kwargs["ui"]) == 16
+    with open(os.path.join(os.path.dirname(mw.__file__), "html_viewer", "viewer.bundle.js"), encoding="utf-8") as f:
+        assert seen["render_html"].call_args.args == (payload, f.read())
+    assert seen["write_atomic"].call_args.args == (r"C:\x\out.html", "<html>")
+    message = tr_ui("export_html_success", path=r"C:\x\out.html")
+    assert seen["information"] == [message] and seen["critical"] == []
+    assert (message, "info") in _logged(host)
+    host._set_analysis_results_output_message.assert_called_once_with(message)
+    assert seen["cursor"] == ["wait", "restore", "information"]
+
+
+def _assert_failure(host, seen, details):
+    message = tr_ui("export_html_failed", details=details)
+    assert seen["critical"] == [message] and seen["information"] == []
+    assert (message, "error") in _logged(host)
+    host._set_analysis_results_output_message.assert_called_once_with(message)
+
+
+def test_write_failure_reports_and_restores_the_cursor(monkeypatch):
+    host = _host()
+    seen = _export(monkeypatch, host, write_error=PermissionError("verrou"))
+    _assert_failure(host, seen, "verrou")
+    assert seen["cursor"] == ["wait", "restore", "critical"]
+
+
+def test_missing_bundle_is_reported(monkeypatch, tmp_path):
+    host = _host()
+    monkeypatch.setattr(mw, "resource_path", lambda relative: str(tmp_path / relative))
+    seen = _export(monkeypatch, host)
+    assert len(seen["critical"]) == 1 and "viewer.bundle.js" in seen["critical"][0]
+    assert not seen["write_atomic"].called
+    assert seen["cursor"] == ["wait", "restore", "critical"]
+
+
+def test_collection_failure_is_reported_even_without_a_message(monkeypatch):
+    host = _host()
+    seen = _export(monkeypatch, host, collect_error=AssertionError())
+    _assert_failure(host, seen, "AssertionError")
+    assert seen["dialog"] == [] and seen["cursor"] == ["critical"]
