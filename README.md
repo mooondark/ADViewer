@@ -20,6 +20,7 @@ Visualiseur 3D pour les modèles Advance Design.
 - Résultats sur appuis (ponctuels, linéaires et surfaciques), résultats sur les voiles (torseurs) et sur les éléments filaires (diagrammes)
 - Export des résultats des filaires au format .xlsx
 - Export au format IFC
+- Export au format HTML : fichier autonome, consultable hors connexion, qui contient le modèle tel qu'affiché, ou la sélection après confirmation ; un clic sur un élément affiche ses propriétés, les types et les systèmes peuvent être masqués ; les charges, les résultats, la grille et le maillage ne sont pas exportés (les parois affichées le sont)
 - Filtrage / Isolation des élements
 - Enregistrement au format .PNG (HD, Full HD, QHD, 4K ou multiplicateur de la taille de la vue)
 - Arborescence des systèmes structuraux, avec sélection/isolation par système
@@ -29,6 +30,11 @@ Visualiseur 3D pour les modèles Advance Design.
 - Minicarte : vue 2D en incrustation avec indicateur de position/orientation de la caméra (flèche en bord de carte quand la caméra en sort) et emprise de la boîte de coupe
 - Application en français et en anglais, thèmes clair et sombre
 - Aide intégrée (menu « Aide ») : liste des contrôles et raccourcis, vérification des mises à jour
+
+## Compilation
+
+- Ajouter à la commande PyInstaller l'option `--add-data "html_viewer/viewer.bundle.js;html_viewer"` (visionneuse de l'export HTML).
+- Le fichier `html_viewer/viewer.bundle.js` est versionné. La commande `cd html_viewer && npm install --ignore-scripts && npm run build` n'est nécessaire que pour modifier la visionneuse.
 
 ## Documentation
 

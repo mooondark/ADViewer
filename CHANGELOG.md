@@ -2,6 +2,14 @@
 
 **⚠ La version minimale de l'API est 1.27.1 (version 2027.1) pour utiliser le viewer**
 
+## À paraître
+
+### FR
+- Nouveau : export HTML (onglet Accueil > Export > HTML) : fichier autonome, consultable hors connexion, qui contient le modèle tel qu'affiché, ou la sélection après confirmation ; un clic sur un élément affiche ses propriétés, les types et les systèmes peuvent être masqués ; les charges, les résultats, la grille et le maillage ne sont pas exportés (les parois affichées le sont).
+
+### EN
+- New: HTML export (Home tab > Export > HTML): standalone file, viewable offline, containing the model as displayed, or the selection after confirmation; clicking an element shows its properties, types and systems can be hidden; loads, results, grid and mesh are not exported (displayed load areas are).
+
 ## 2.26
 
 ### FR

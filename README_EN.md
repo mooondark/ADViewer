@@ -19,6 +19,7 @@
 - Results on supports (ponctual, linear and planar), on walls (resultant forces) and on linear elements (diagrams)
 - Linear elements: export results in .xlsx format
 - IFC Export
+- HTML export: standalone file, viewable offline, containing the model as displayed, or the selection after confirmation; clicking an element shows its properties, types and systems can be hidden; loads, results, grid and mesh are not exported (displayed load areas are)
 - Filter / Isolate elements,
 - Save viewport into PNG file (HD, Full HD, QHD, 4K or a multiplier of the view size)
 - Structural system tree, with selection/isolation by system
@@ -28,6 +29,11 @@
 - Minimap: 2D picture-in-picture view with camera position/orientation indicator (arrow at the edge when the camera leaves the map) and clip box footprint
 - Application in French and English, light and dark themes
 - Built-in help ("Help" menu): list of controls and shortcuts, update check
+
+## Build
+
+- Add the `--add-data "html_viewer/viewer.bundle.js;html_viewer"` option to the PyInstaller command (HTML export viewer).
+- The `html_viewer/viewer.bundle.js` file is committed. The `cd html_viewer && npm install --ignore-scripts && npm run build` command is only needed to modify the viewer.
 
 ## Documentation
 - [Version history](CHANGELOG.md)
