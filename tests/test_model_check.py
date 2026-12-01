@@ -774,3 +774,16 @@ def test_surface_pairs_match_brute_force():
         if not any(surfs[x].lo[c] > surfs[y].hi[c] + margin or surfs[y].lo[c] > surfs[x].hi[c] + margin for c in range(3))
     ]
     assert mc._surface_pairs(surfs, margin, SimpleNamespace(tick=lambda: None)) == expected
+
+
+def test_build_geometry_payload_aligns_line_systems_with_valid_geometries():
+    import ad_model_data
+    good = {"geomPtStart": {"x": 0, "y": 0, "z": 0}, "geomPtEnd": {"x": 1, "y": 0, "z": 0}}
+    out = ad_model_data._build_geometry_payload(
+        {"linear_ids": [11, 12, 13]},
+        {"linear_elements": [{"geomPtStart": None, "systemIDs": [{"value": 7}]},
+                             {**good, "systemIDs": [{"value": 8}]}, {**good, "systemIDs": [{"value": 9}]}]},
+        {},
+    )
+    assert len(out["lines"]) == 2
+    assert out["system_direct_items"] == {8: [{"role": "lines", "index": 0}], 9: [{"role": "lines", "index": 1}]}
