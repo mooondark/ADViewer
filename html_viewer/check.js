@@ -281,6 +281,115 @@ async function checkPage(browser, file) {
   console.log("check OK :", file);
 }
 
+// Navigation identique au viewer (ConstrainedOrbitStyle), en projection parallele puis perspective.
+async function checkCamera(browser, file, parallel) {
+  const copy = path.join(OUT, `camera_${parallel}.html`);
+  const html = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(copy, html.replace(/"parallel": ?(true|false)/, `"parallel": ${parallel}`));
+  assert.equal(readPage(copy).payload.camera.parallel, parallel);
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1.5 });
+  await page.goto(pathToFileURL(copy).href);
+  await page.evaluate(() => window.ADV.ready);
+  const r = await page.$eval("#view", (el) => el.getBoundingClientRect().toJSON());
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const camera = () => page.evaluate(() => ADV.camera());
+  const spherical = (c) => {
+    const [x, y, z] = c.position.map((v, k) => v - c.focalPoint[k]);
+    const deg = 180 / Math.PI;
+    return { radius: Math.hypot(x, y, z), azimuth: Math.atan2(y, x) * deg, elevation: Math.atan2(z, Math.hypot(x, y)) * deg };
+  };
+  const close = (a, b, label, tolerance = 1e-3) => assert.ok(Math.abs(a - b) < tolerance, `${label} : ${a} au lieu de ${b}`);
+  const turn = (a) => ((a % 360) + 540) % 360 - 180;
+  const drag = async (from, to, button = "left") => {
+    await page.mouse.move(...from);
+    await page.mouse.down({ button });
+    await page.mouse.move(...to);
+    await page.mouse.up({ button });
+  };
+  // horizontal : 0,35 degre par pixel ecran, elevation, rayon et cible inchanges, verticale conservee
+  const c0 = await camera();
+  await drag([cx, cy], [cx + 100, cy]);
+  const c1 = await camera();
+  close(turn(spherical(c1).azimuth - spherical(c0).azimuth), turn(-100 * 1.5 * 0.35), "azimut");
+  close(spherical(c1).elevation, spherical(c0).elevation, "elevation");
+  close(spherical(c1).radius / spherical(c0).radius, 1, "rayon");
+  c1.focalPoint.forEach((v, k) => close(v, c0.focalPoint[k], "cible"));
+  const az = spherical(c1).azimuth * Math.PI / 180;
+  close(-Math.sin(az) * c1.viewUp[0] + Math.cos(az) * c1.viewUp[1], 0, "roulis");
+  assert.ok(c1.viewUp[2] > 0);
+  assert.equal(await page.evaluate(() => ADV.selected()), null);
+  // vertical : vers le bas on monte, bornes a +/- 85 degres
+  await drag([cx, cy], [cx, cy + 20]);
+  close(spherical(await camera()).elevation, spherical(c1).elevation + 20 * 1.5 * 0.25, "elevation glissee");
+  await drag([cx, r.top + 5], [cx, r.bottom - 5]);
+  close(spherical(await camera()).elevation, 85, "borne haute");
+  await drag([cx, r.bottom - 5], [cx, r.top + 5]);
+  close(spherical(await camera()).elevation, -85, "borne basse");
+  await page.click('[data-view="iso"]');
+  // bouton du milieu : le point cible suit le curseur, la direction ne change pas
+  const p0 = await camera();
+  const before = await page.evaluate((p) => ADV.project(p), p0.focalPoint);
+  await drag([cx, cy], [cx + 60, cy + 40], "middle");
+  const p1 = await camera();
+  const after = await page.evaluate((p) => ADV.project(p), p0.focalPoint);
+  close(after[0] - before[0], 60, "deplacement x", 1);
+  close(after[1] - before[1], 40, "deplacement y", 1);
+  close(spherical(p1).azimuth, spherical(p0).azimuth, "azimut deplace");
+  close(spherical(p1).elevation, spherical(p0).elevation, "elevation deplacee");
+  // molette : un cran = 1,12
+  const size = (c) => (parallel ? c.parallelScale : spherical(c).radius);
+  await page.mouse.move(cx, cy);
+  await page.mouse.wheel({ deltaY: -100 });
+  await page.waitForFunction((v) => JSON.stringify(ADV.camera()) !== v, {}, JSON.stringify(p1));
+  const z1 = await camera();
+  close(size(p1) / size(z1), 1.12, "zoom avant");
+  await page.mouse.wheel({ deltaY: 100 });
+  await page.waitForFunction((v) => JSON.stringify(ADV.camera()) !== v, {}, JSON.stringify(z1));
+  close(size(await camera()) / size(p1), 1, "zoom arriere");
+  // double clic du milieu : ajuste, meme depuis la vue de dessus
+  for (const name of ["iso", "top"]) {
+    await page.click(`[data-view="${name}"]`);
+    const fitted = await camera();
+    await drag([cx, cy], [cx + 80, cy + 30], "middle");
+    await new Promise((done) => setTimeout(done, 400));
+    for (let i = 0; i < 2; i++) await drag([cx, cy], [cx, cy], "middle");
+    const again = await camera();
+    again.focalPoint.forEach((v, k) => close(v, fitted.focalPoint[k], `ajustement ${name}`));
+    assert.ok([...again.position, ...again.viewUp].every(Number.isFinite), `camera ${name}`);
+  }
+  // tactile : deux doigts qui s'ecartent zooment, sans selectionner
+  await page.click('[data-view="iso"]');
+  const t0 = await camera();
+  await page.evaluate(([x, y]) => {
+    const fire = (type, id, px) => document.getElementById("view").dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerType: "touch", pointerId: id, isPrimary: id === 11, button: 0, buttons: 1, clientX: px, clientY: y,
+    }));
+    fire("pointerdown", 11, x - 50);
+    fire("pointerdown", 12, x + 50);
+    fire("pointermove", 11, x - 100);
+    fire("pointermove", 12, x + 100);
+    fire("pointerup", 11, x - 100);
+    fire("pointerup", 12, x + 100);
+  }, [cx, cy]);
+  close(size(t0) / size(await camera()), 2, "pincement");
+  assert.equal(await page.evaluate(() => ADV.selected()), null);
+  // ni menu du navigateur au clic droit, ni raccourcis clavier de vtk.js
+  assert.ok(await page.evaluate(() => !document.getElementById("view").dispatchEvent(
+    new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+  )), "menu contextuel");
+  const k0 = await camera();
+  await page.mouse.move(cx, cy);
+  for (const key of ["r", "w", "s"]) await page.keyboard.press(key);
+  assert.deepEqual(await camera(), k0);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(`check OK : navigation (${parallel ? "parallele" : "perspective"})`);
+}
+
 async function main() {
   await checkLogic();
   const files = process.argv[2] ? [process.argv[2]] : MODES.map(makeFixture);
@@ -288,6 +397,7 @@ async function main() {
   try {
     for (const file of files) await checkPage(browser, file);
     await checkCorrupted(browser, files[0]);
+    for (const parallel of [true, false]) await checkCamera(browser, files[0], parallel);
   } finally {
     await browser.close();
   }

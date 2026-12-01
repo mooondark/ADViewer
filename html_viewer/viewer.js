@@ -17,6 +17,13 @@ const VIEWS = {
 };
 const CLICK_MOVE = 4;   // pixels CSS
 const PICK_RADIUS = 4;  // pixels ecran
+// Reglages de ConstrainedOrbitStyle (viewer_widget.py) : degres par pixel ecran, elevation bornee.
+const AZIMUTH_SPEED = 0.35;
+const ELEVATION_SPEED = 0.25;
+const MAX_ELEVATION = 85;
+const ZOOM_FACTOR = 1.12;
+const DOUBLE_CLICK_MS = 350;
+const DOUBLE_CLICK_PIXELS = 6;
 // Si les donnees de la page sont illisibles, ses textes le sont aussi.
 const FALLBACK_ERROR = "Impossible d'afficher le modèle. / Unable to display the model.";
 
@@ -220,6 +227,120 @@ function setView(name) {
   render();
 }
 
+function moved() {
+  renderer.resetCameraClippingRange();
+  render();
+}
+
+// Orbite autour de la cible, verticale conservee ; dx, dy en pixels CSS (y vers le bas).
+function orbit(dx, dy) {
+  const camera = renderer.getActiveCamera();
+  const focal = camera.getFocalPoint();
+  const [x, y, z] = camera.getPosition().map((v, k) => v - focal[k]);
+  const radius = Math.hypot(x, y, z) || 1;
+  const step = window.devicePixelRatio * Math.PI / 180;
+  const limit = MAX_ELEVATION * Math.PI / 180;
+  const azimuth = Math.atan2(y, x) - dx * AZIMUTH_SPEED * step;
+  const elevation = Math.min(Math.max(Math.atan2(z, Math.hypot(x, y)) + dy * ELEVATION_SPEED * step, -limit), limit);
+  const flat = radius * Math.cos(elevation);
+  camera.setPosition(
+    focal[0] + flat * Math.cos(azimuth), focal[1] + flat * Math.sin(azimuth), focal[2] + radius * Math.sin(elevation),
+  );
+  camera.setViewUp(0, 0, 1);
+  camera.orthogonalizeViewUp();
+  moved();
+}
+
+// Le point cible suit le curseur.
+function pan(dx, dy) {
+  const camera = renderer.getActiveCamera();
+  const forward = camera.getDirectionOfProjection();
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = (a) => a.map((v) => v / (Math.hypot(...a) || 1));
+  const right = unit(cross(forward, camera.getViewUp()));
+  const up = unit(cross(right, forward));
+  const span = camera.getParallelProjection()
+    ? 2 * camera.getParallelScale()
+    : 2 * camera.getDistance() * Math.tan(camera.getViewAngle() * Math.PI / 360);
+  const motion = right.map((v, k) => (dy * up[k] - dx * v) * span / view.clientHeight);
+  camera.setFocalPoint(...camera.getFocalPoint().map((v, k) => v + motion[k]));
+  camera.setPosition(...camera.getPosition().map((v, k) => v + motion[k]));
+  moved();
+}
+
+function zoom(factor) {
+  const camera = renderer.getActiveCamera();
+  if (camera.getParallelProjection()) camera.zoom(factor);
+  else camera.dolly(factor);
+  moved();
+}
+
+function fit() {
+  const camera = renderer.getActiveCamera();
+  // Vue de dessus ou de dessous : Z est l'axe de visee, la verticale actuelle reste.
+  if (Math.abs(camera.getDirectionOfProjection()[2]) < 0.999) {
+    camera.setViewUp(0, 0, 1);
+    camera.orthogonalizeViewUp();
+  }
+  renderer.resetCamera();
+  render();
+}
+
+// Gauche : orbite ; milieu : deplacement, double clic : ajuster ; molette : zoom ; deux doigts : zoom et deplacement.
+function listenNavigation() {
+  const pointers = new Map();
+  let middle = null;
+  view.style.touchAction = "none";
+  view.addEventListener("contextmenu", (event) => event.preventDefault());
+  view.addEventListener("mousedown", (event) => {
+    if (event.button === 1) event.preventDefault();   // defilement automatique du navigateur
+  });
+  view.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    // Un cran vaut 100, ou 100 divise par l'echelle de l'ecran selon le navigateur : borne a un cran.
+    const delta = event.deltaMode ? Math.sign(event.deltaY) : event.deltaY * window.devicePixelRatio / 100;
+    const notches = Math.max(-1, Math.min(1, delta));
+    zoom(ZOOM_FACTOR ** -notches);
+  }, { passive: false });
+  view.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 && event.button !== 1) return;
+    const { clientX: x, clientY: y } = event;
+    if (event.button === 1) {
+      const double = middle && event.timeStamp - middle.time <= DOUBLE_CLICK_MS
+        && Math.abs(x - middle.x) <= DOUBLE_CLICK_PIXELS && Math.abs(y - middle.y) <= DOUBLE_CLICK_PIXELS;
+      middle = double ? null : { x, y, time: event.timeStamp };
+      if (double) {
+        fit();
+        return;
+      }
+    }
+    pointers.set(event.pointerId, { x, y, turn: event.button === 0 });
+  });
+  window.addEventListener("pointermove", (event) => {
+    const pointer = pointers.get(event.pointerId);
+    if (!pointer) return;
+    if (!event.buttons) {   // relache hors de la fenetre
+      pointers.delete(event.pointerId);
+      return;
+    }
+    const dx = event.clientX - pointer.x;
+    const dy = event.clientY - pointer.y;
+    const other = [...pointers.values()].find((p) => p !== pointer);
+    if (other) {
+      const before = Math.hypot(pointer.x - other.x, pointer.y - other.y);
+      const after = Math.hypot(event.clientX - other.x, event.clientY - other.y);
+      if (before && after) zoom(after / before);
+      pan(dx / 2, dy / 2);
+    } else if (pointer.turn) orbit(dx, dy);
+    else pan(dx, dy);
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+  });
+  for (const type of ["pointerup", "pointercancel"]) {
+    window.addEventListener(type, (event) => pointers.delete(event.pointerId));
+  }
+}
+
 function makeActor(a, pd) {
   const mapper = vtkMapper.newInstance();
   mapper.setInputData(pd);
@@ -304,7 +425,7 @@ async function pick(x, y) {
 function listenClicks() {
   let down = null;
   view.addEventListener("pointerdown", (event) => {
-    down = event.button === 0 ? [event.clientX, event.clientY] : null;
+    down = event.button === 0 && event.isPrimary ? [event.clientX, event.clientY] : null;   // pas au second doigt
   });
   view.addEventListener("pointerup", async (event) => {
     if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) >= CLICK_MOVE) return;
@@ -339,6 +460,7 @@ async function init() {
   grw = vtkGenericRenderWindow.newInstance({ background: payload.colors.background });
   grw.setContainer(view);
   grw.resize();
+  grw.getInteractor().unbindEvents();   // navigation du viewer a la place de celle de vtk.js
   renderer = grw.getRenderer();
   renderWindow = grw.getRenderWindow();
   apiWindow = grw.getApiSpecificRenderWindow();
@@ -369,6 +491,7 @@ async function init() {
     button.addEventListener("click", () => setView(button.dataset.view));
   }
   listenClicks();
+  listenNavigation();
   applyVisibility();
 }
 
@@ -381,6 +504,12 @@ window.ADV = {
   pick,
   project,
   selected: () => selectedKey,
+  camera: () => {
+    const c = renderer.getActiveCamera();
+    return {
+      position: c.getPosition(), focalPoint: c.getFocalPoint(), viewUp: c.getViewUp(), parallelScale: c.getParallelScale(),
+    };
+  },
   setTypeVisible,
   setSystemChecked,
   counts: () => entries.map((e) => ({
