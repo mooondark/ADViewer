@@ -98,6 +98,7 @@ def _displayed_polydata(viewer, name, role, selection):
     mapper = actor.GetMapper()
     polydata = vtk.vtkPolyData()
     polydata.DeepCopy(mapper.GetInput())
+    assert polydata.GetNumberOfStrips() == 0
     if not polydata.GetNumberOfCells():
         return None
 
@@ -133,7 +134,6 @@ def _displayed_polydata(viewer, name, role, selection):
 
 def _geometry(viewer, polydata):
     """Tableaux numpy, sans les points qu'aucune cellule ne reference."""
-    assert polydata.GetNumberOfStrips() == 0
     flats, is_id = [], []
     for cells in _cell_arrays(polydata):
         legacy = vtk.vtkIdTypeArray()

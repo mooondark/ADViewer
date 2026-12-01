@@ -151,7 +151,9 @@ def test_selected_wall_keeps_its_openings_and_rebuilt_edges():
     edges = _entry(scene, "_planar_edges_actor")
     assert edges["pickable"] is False
     assert set(edges["element_index"].tolist()) == {1}
-    assert has_shared_edge(edges)
+    segments = _cell_points(edges, "lines")
+    for axis, value in ((0, 4), (0, 8), (2, 0), (2, 4)):   # contour complet
+        assert any(np.allclose(c[:, axis], value) for c in segments)
     assert edges["points"][:, 0].min() == 4 and edges["points"][:, 0].max() == 8
     openings = _entry(scene, "_openings_actor")
     assert openings["element_index"].tolist() == [1] * 4
