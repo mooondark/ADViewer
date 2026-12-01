@@ -109,6 +109,7 @@ from ad_model_data import (
 from viewer_widget import *
 
 import display_units
+import element_properties
 import model_check as mc
 from model_check_ui import ModelCheckController
 
@@ -4731,11 +4732,16 @@ class MainWindow(QMainWindow):
         table.setFixedWidth(total_w)
         return table
 
-    def _format_stiffness_value(self, value: float, unit: str):
-        numeric = float(value)
-        if unit == "N*m/°":
-            numeric = numeric / 180.0 * math.pi
-        return f"{numeric:.6g} {unit}"
+    def _render_sheet_table(self, rows: list):
+        """Table d'une section de element_properties.property_sheet (texte et cases)."""
+        table = self._create_properties_table(len(rows))
+        for row, (name, kind, value) in enumerate(rows):
+            self._set_table_name_item(table, row, name)
+            if kind == "bool":
+                self._set_table_checkbox(table, row, value)
+            else:
+                self._set_table_value_item(table, row, value)
+        return self._finalize_properties_table(table)
 
     def _render_linear_element_properties(self, data: dict):
         if self.properties_container is None:
@@ -4749,40 +4755,17 @@ class MainWindow(QMainWindow):
             layout.setSpacing(4)
         self._clear_layout_widgets(layout)
 
-        self._add_properties_type_label(layout, str(data.get("type_label", tr_ui("prop_linear_element"))))
+        sheet = element_properties.property_sheet("lines", data)
+        self._add_properties_type_label(layout, sheet["title"])
         self._add_properties_spacer(layout, 2)
 
-        rows = list(data.get("rows", []) or [])
-        has_relaxation_blocks = False
-        if rows:
-            table = self._create_properties_table(len(rows))
-            for row, (name, value_text) in enumerate(rows):
-                self._set_table_name_item(table, row, str(name))
-                self._set_table_value_item(table, row, str(value_text))
-            self._finalize_properties_table(table)
-            layout.addWidget(table)
-
-        for idx, (title, flags) in enumerate((
-            (tr_ui("prop_relaxation_end_1"), data.get("start_relaxation") or {}),
-            (tr_ui("prop_relaxation_end_2"), data.get("end_relaxation") or {}),
-        )):
-            if idx == 0:
-                self._add_properties_spacer(layout, 2)
-            else:
-                self._add_properties_spacer(layout, 4)
-            self._add_properties_section_title(layout, title)
-            keys = ("TX", "TY", "TZ", "RX", "RY", "RZ")
-            table = self._create_properties_table(len(keys))
-            for row, key in enumerate(keys):
-                self._set_table_name_item(table, row, key)
-                self._set_table_checkbox(table, row, bool(flags.get(key, False)))
-            self._finalize_properties_table(table)
-            layout.addWidget(table)
-            has_relaxation_blocks = True
-
-        if not rows and not has_relaxation_blocks:
-            self._set_properties_message(tr_ui("prop_no_linear"))
-            return
+        title_gap = 2
+        for section in sheet["sections"]:
+            if section["title"]:
+                self._add_properties_spacer(layout, title_gap)
+                self._add_properties_section_title(layout, section["title"])
+                title_gap = 4
+            layout.addWidget(self._render_sheet_table(section["rows"]))
         layout.addStretch(1)
 
     def _set_results_message(self, text: str):
@@ -5245,70 +5228,27 @@ class MainWindow(QMainWindow):
             layout.setSpacing(8)
         self._clear_layout_widgets(layout)
 
-        self._add_properties_type_label(layout, str(data.get("type_label", tr_ui("prop_planar_element"))))
+        sheet = element_properties.property_sheet("planars", data)
+        if sheet["message"]:
+            self._set_properties_message(sheet["message"])
+            return
+        self._add_properties_type_label(layout, sheet["title"])
         self._add_properties_spacer(layout, 8)
 
-        prop_rows = list(data.get("prop_rows") or [])
-        mesh_rows = list(data.get("mesh_rows") or [])
-
-        # Fallback vers l'ancien format "rows" si prop_rows absent
-        if not prop_rows:
-            legacy = list(data.get("rows") or [])
-            if not legacy:
-                self._set_properties_message(tr_ui("prop_no_planar"))
-                return
-            prop_rows = [(lbl, "text", val) for lbl, val in legacy]
-
-        def _fill_table(rows):
-            """Crée et remplit une table unifiée (texte + checkbox dans une seule table)."""
-            t = self._create_properties_table(len(rows))
-            for r, entry in enumerate(rows):
-                label, kind, value = entry
-                self._set_table_name_item(t, r, str(label))
-                if kind == "bool":
-                    self._set_table_checkbox(t, r, bool(value))
-                else:
-                    self._set_table_value_item(t, r, str(value))
-            return t
-
-        def _apply_col0(table, width):
-            """Force la largeur col-0 et recalcule setFixedWidth après _finalize_properties_table."""
-            table.setColumnWidth(0, width)
+        tables = [self._render_sheet_table(section["rows"]) for section in sheet["sections"]]
+        # Col-0 commune aux deux tables (impose de recalculer setFixedWidth)
+        col0_w = max(table.columnWidth(0) for table in tables)
+        for section, table in zip(sheet["sections"], tables):
+            table.setColumnWidth(0, col0_w)
             frame = table.frameWidth() * 2
             total_w = frame + sum(table.columnWidth(i) for i in range(table.columnCount()))
             table.setMinimumWidth(total_w)
             table.setMaximumWidth(total_w)
             table.setFixedWidth(total_w)
-
-        # ── Construire les deux tables ────────────────────────────────────
-        t_prop = _fill_table(prop_rows)
-        t_mesh = _fill_table(mesh_rows) if mesh_rows else None
-
-        # Finaliser (calcule hauteurs + col-0 locale à chaque table)
-        self._finalize_properties_table(t_prop)
-        if t_mesh is not None:
-            self._finalize_properties_table(t_mesh)
-
-        # Calculer le col-0 global : max sur les labels des DEUX tables
-        fm = t_prop.fontMetrics()
-        col0_w = t_prop.columnWidth(0)  # déjà calculé par _finalize pour t_prop
-        if t_mesh is not None:
-            for r in range(t_mesh.rowCount()):
-                item = t_mesh.item(r, 0)
-                if item is not None:
-                    col0_w = max(col0_w, fm.horizontalAdvance(item.text()) + 18)
-
-        # Appliquer le col-0 commun aux deux tables (recalcule setFixedWidth)
-        _apply_col0(t_prop, col0_w)
-        if t_mesh is not None:
-            _apply_col0(t_mesh, col0_w)
-
-        layout.addWidget(t_prop)
-
-        if t_mesh is not None:
-            self._add_properties_spacer(layout, 6)
-            self._add_properties_section_title(layout, tr_ui("prop_mesh_section"))
-            layout.addWidget(t_mesh)
+            if section["title"]:
+                self._add_properties_spacer(layout, 6)
+                self._add_properties_section_title(layout, section["title"])
+            layout.addWidget(table)
 
         layout.addStretch(1)
 
@@ -5322,43 +5262,14 @@ class MainWindow(QMainWindow):
             layout.setSpacing(8)
         self._clear_layout_widgets(layout)
 
-        user_id = data.get("user_id")
-        base = tr_ui("prop_load_area")
-        title = f"{base} n°{user_id}" if user_id not in (None, "") else base
-        self._add_properties_type_label(layout, title)
+        sheet = element_properties.property_sheet("load_areas", data)
+        self._add_properties_type_label(layout, sheet["title"])
         self._add_properties_spacer(layout, 8)
 
-        def _resolve(tr_key, raw):
-            if tr_key:
-                return tr_ui(tr_key)
-            return raw or ""
-
-        text_rows = [
-            (tr_ui("prop_load_area_type"),            _resolve(data.get("climatic_tr_key", ""),  data.get("climatic_raw", ""))),
-            (tr_ui("prop_load_area_transfer_method"), _resolve(data.get("transfer_tr_key", ""),  data.get("transfer_raw", ""))),
-            (tr_ui("prop_load_area_span_direction"),  _resolve(data.get("span_tr_key", ""),      data.get("span_raw", ""))),
-        ]
-        text_table = self._create_properties_table(len(text_rows))
-        for row, (name, value) in enumerate(text_rows):
-            self._set_table_name_item(text_table, row, name)
-            self._set_table_value_item(text_table, row, str(value))
-        self._finalize_properties_table(text_table)
-        layout.addWidget(text_table)
-
-        self._add_properties_spacer(layout, 6)
-
-        bool_rows = [
-            (tr_ui("prop_load_area_rigid_diafragm"), data.get("rigid_diafragm", False)),
-            (tr_ui("prop_load_area_self_weight"),    data.get("self_weight",    False)),
-            (tr_ui("prop_load_area_snow"),           data.get("snow",           False)),
-            (tr_ui("prop_load_area_wind"),           data.get("wind",           False)),
-        ]
-        bool_table = self._create_properties_table(len(bool_rows))
-        for row, (name, value) in enumerate(bool_rows):
-            self._set_table_name_item(bool_table, row, name)
-            self._set_table_checkbox(bool_table, row, bool(value))
-        self._finalize_properties_table(bool_table)
-        layout.addWidget(bool_table)
+        for index, section in enumerate(sheet["sections"]):
+            if index:
+                self._add_properties_spacer(layout, 6)
+            layout.addWidget(self._render_sheet_table(section["rows"]))
         layout.addStretch(1)
 
     def _render_punctual_load_properties(self, load: dict):
@@ -5517,50 +5428,20 @@ class MainWindow(QMainWindow):
             layout.setSpacing(8)
         self._clear_layout_widgets(layout)
 
-        self._add_properties_type_label(layout, str(data.get("type_label", tr_ui("prop_punctual_support"))))
+        # Les trois roles d'appui partagent la meme fiche
+        sheet = element_properties.property_sheet("support_punctual", data)
+        self._add_properties_type_label(layout, sheet["title"])
         self._add_properties_spacer(layout, 8)
 
-        kind = str(data.get("kind", ""))
-        if kind == "rigid":
-            self._add_properties_section_title(layout, data.get("section_title", tr_ui("prop_blocking")))
-            keys = ("TX", "TY", "TZ", "RX", "RY", "RZ")
-            table = self._create_properties_table(len(keys))
-            restraints = data.get("restraints") or {}
-            for row, key in enumerate(keys):
-                self._set_table_name_item(table, row, key)
-                self._set_table_checkbox(table, row, bool(restraints.get(key, False)))
-            self._finalize_properties_table(table)
-            layout.addWidget(table)
-        elif kind in ("elastic", "tc"):
-            self._add_properties_section_title(layout, data.get("section_title", tr_ui("prop_stiffness")))
-            rows = []
-            tc_behavior = str(data.get("tc_behavior", "")).strip()
-            if kind == "tc":
-                rows.append((tr_ui("prop_operation"), tc_behavior or ""))
-            stiffness = data.get("stiffness") or {}
-            for key, unit in (
-                ("KTX", "N/m"),
-                ("KTY", "N/m"),
-                ("KTZ", "N/m"),
-                ("KRX", "N*m/°"),
-                ("KRY", "N*m/°"),
-                ("KRZ", "N*m/°"),
-            ):
-                rows.append((key, self._format_stiffness_value(stiffness.get(key, 0.0), unit)))
-            table = self._create_properties_table(len(rows))
-            for row, (name, value_text) in enumerate(rows):
-                self._set_table_name_item(table, row, name)
-                self._set_table_value_item(table, row, value_text)
-            self._finalize_properties_table(table)
-            layout.addWidget(table)
-        else:
-            message = QLabel(str(data.get("message") or tr_ui("prop_not_supported")))
+        for section in sheet["sections"]:
+            self._add_properties_section_title(layout, section["title"])
+            layout.addWidget(self._render_sheet_table(section["rows"]))
+        if sheet["message"]:
+            message = QLabel(sheet["message"])
             message.setWordWrap(True)
             message.setAlignment(Qt.AlignLeft | Qt.AlignTop)
             message.setStyleSheet(f"color:{FG_DIM};")
             layout.addWidget(message)
-            layout.addStretch(1)
-            return
         layout.addStretch(1)
 
     def _sanitize_export_stem(self, value: str) -> str:
