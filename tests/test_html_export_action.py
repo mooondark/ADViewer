@@ -29,13 +29,17 @@ def _host(selected=(), **attributes):
     return host
 
 
-def _export(monkeypatch, host, save_to=r"C:\x\out.html", answer="Yes", scene=SCENE, collect_error=None, write_error=None):
+def _export(monkeypatch, host, save_to=r"C:\x\out.html", answer="Yes", scene=SCENE, collect=None, write_error=None,
+            during_question=lambda: None, during_save=lambda: None):
     seen = {"dialog": [], "question": [], "warning": [], "critical": [], "information": [], "cursor": []}
-    monkeypatch.setattr(mw.QFileDialog, "getSaveFileName", lambda *a: seen["dialog"].append(a[2]) or (save_to, ""))
+    monkeypatch.setattr(
+        mw.QFileDialog, "getSaveFileName",
+        lambda *a: seen["dialog"].append(a[2]) or during_save() or (save_to, ""),
+    )
     monkeypatch.setattr(
         mw.QMessageBox, "question",
         lambda parent, title, text, buttons, default: seen["question"].append((text, buttons, default))
-        or getattr(mw.QMessageBox, answer),
+        or during_question() or getattr(mw.QMessageBox, answer),
     )
     for kind in ("warning", "critical", "information"):
         monkeypatch.setattr(
@@ -45,7 +49,7 @@ def _export(monkeypatch, host, save_to=r"C:\x\out.html", answer="Yes", scene=SCE
     monkeypatch.setattr(mw.QApplication, "setOverrideCursor", lambda *a: seen["cursor"].append("wait"))
     monkeypatch.setattr(mw.QApplication, "restoreOverrideCursor", lambda *a: seen["cursor"].append("restore"))
     fakes = {
-        "collect_scene": MagicMock(return_value=scene, side_effect=collect_error),
+        "collect_scene": MagicMock(return_value=scene, side_effect=collect),   # collect : erreur ou retours successifs
         "build_payload": MagicMock(),
         "render_html": MagicMock(return_value="<html>"),
         "write_atomic": MagicMock(side_effect=write_error),
@@ -91,7 +95,9 @@ def test_no_exportable_selection_asks_nothing(monkeypatch, selected):
 
 def test_yes_limits_to_the_selection(monkeypatch):
     host = _host(CHOSEN + [{"role": "planars", "index": 7}])
-    seen = _export(monkeypatch, host)
+    limited = [{"role": "lines", "element_index": np.array([1])}]
+    seen = _export(monkeypatch, host, collect=[SCENE, limited])
+    assert seen["build_payload"].call_args.args[1] is limited
     buttons = mw.QMessageBox.Yes | mw.QMessageBox.No | mw.QMessageBox.Cancel
     assert seen["question"] == [(tr_ui("export_html_ask_selection", count=1), buttons, mw.QMessageBox.Yes)]
     assert [c.args for c in seen["collect_scene"].call_args_list] == [(host.viewer,), (host.viewer, {("lines", 1)})]
@@ -174,6 +180,22 @@ def test_missing_bundle_is_reported(monkeypatch, tmp_path):
 
 def test_collection_failure_is_reported_even_without_a_message(monkeypatch):
     host = _host()
-    seen = _export(monkeypatch, host, collect_error=AssertionError())
+    seen = _export(monkeypatch, host, collect=AssertionError())
     _assert_failure(host, seen, "AssertionError")
     assert seen["dialog"] == [] and seen["cursor"] == ["critical"]
+
+
+@pytest.mark.parametrize("dialog", ["during_question", "during_save"])
+def test_a_model_loaded_during_a_dialog_cancels_the_export(monkeypatch, dialog):
+    host = _host(CHOSEN)
+
+    def reload():
+        host.current_model_data = {"normalized_path": r"C:\y\autre.fto"}
+
+    seen = _export(monkeypatch, host, **{dialog: reload})
+    message = tr_ui("export_html_model_changed")
+    assert not seen["build_payload"].called and not seen["write_atomic"].called
+    assert seen["warning"] == [message] and seen["information"] == [] and seen["critical"] == []
+    assert _logged(host) == [(message, "warn")]
+    host._set_analysis_results_output_message.assert_called_once_with(message)
+    assert seen["cursor"] == ["warning"]

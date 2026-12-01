@@ -5786,6 +5786,13 @@ class MainWindow(QMainWindow):
             )
             if not out_path:
                 return
+            # Les dialogues laissent passer les signaux : un chargement a pu remplacer le modele.
+            if self.current_model_data is not model_data:
+                message = tr_ui("export_html_model_changed")
+                self.log(message, "warn")
+                self._set_analysis_results_output_message(message)
+                QMessageBox.warning(self, title, message)
+                return
             self.log(tr_ui("export_html_scope_selection", count=len(chosen)) if limit
                      else tr_ui("export_html_scope_displayed"), "info")
 

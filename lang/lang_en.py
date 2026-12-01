@@ -491,6 +491,7 @@ MSG_UI = {
     "export_html_no_model": "No model loaded for HTML export.",
     "export_html_busy": "Profiles are still being built: try again in a moment.",
     "export_html_empty": "Nothing to export: no element is displayed.",
+    "export_html_model_changed": "The model changed during the export: start the export again.",
     "export_html_ask_selection": "Limit the export to the selection ({count} element(s))?",
     "export_html_scope_selection": "HTML export limited to the selection ({count} element(s)).",
     "export_html_scope_displayed": "HTML export of everything displayed.",
