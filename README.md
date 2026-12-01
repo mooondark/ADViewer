@@ -34,11 +34,6 @@ Visualiseur 3D pour les modèles Advance Design.
 - Application en français et en anglais, thèmes clair et sombre
 - Aide intégrée (menu « Aide ») : liste des contrôles et raccourcis, vérification des mises à jour
 
-## Compilation
-
-- Ajouter à la commande PyInstaller l'option `--add-data "html_viewer/viewer.bundle.js;html_viewer"` (visionneuse de l'export HTML).
-- Le fichier `html_viewer/viewer.bundle.js` est versionné. La commande `cd html_viewer && npm install --ignore-scripts && npm run build` n'est nécessaire que pour modifier la visionneuse.
-
 ## Documentation
 
 - [Historique des versions](CHANGELOG.md)
