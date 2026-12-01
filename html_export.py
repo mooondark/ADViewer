@@ -12,6 +12,7 @@ import html
 import json
 import os
 import string
+import tempfile
 
 import numpy as np
 import vtk
@@ -301,27 +302,41 @@ def _key(role, index):
     return "%s:%d" % (role, index)
 
 
-def systems_payload(systems_tree: dict, direct_items: dict, present: set, label) -> list[dict]:
-    """Systemes qui contiennent un element present, avec leurs parents."""
+def systems_payload(systems_tree: dict, direct_items: dict, present: set, label, unchecked=frozenset()) -> list[dict]:
+    """Systemes qui contiennent un element present, avec leurs parents. unchecked : systemes decoches
+    dans le viewer. Un enfant retire ne laisse que son etat (pruned), pour que le parent garde l'etat du viewer."""
     nodes = systems_tree.get("nodes") or {}
+
+    def children_of(eid):
+        return [c for c in sorted(nodes[eid].get("children") or []) if c in nodes]   # ordre de l'arbre du viewer
+
+    def state(eid):
+        # Qt.ItemIsAutoTristate : seules les feuilles ont un etat propre
+        states = {state(c) for c in children_of(eid)}
+        if not states:
+            return "unchecked" if eid in unchecked else "checked"
+        return states.pop() if len(states) == 1 else "partial"
 
     def build(eids):
         out = []
         for eid in eids:
-            node = nodes.get(eid)
-            if node is None:
-                continue
             items = [_key(i["role"], i["index"]) for i in direct_items.get(eid) or [] if (i["role"], i["index"]) in present]
-            children = build(sorted(node.get("children") or []))   # ordre de l'arbre du viewer
-            if items or children:
-                out.append({"label": label(node), "items": items, "children": children})
+            kept, pruned = [], []
+            for child in children_of(eid):
+                built = build([child])
+                kept += built
+                if not built:
+                    pruned.append(state(child))
+            if items or kept:
+                out.append({"label": label(nodes[eid]), "items": items, "children": kept,
+                            "checked": state(eid) != "unchecked", "pruned": pruned})
         return out
 
-    return build(systems_tree.get("roots") or [])
+    return build([eid for eid in systems_tree.get("roots") or [] if eid in nodes])
 
 
 def _pack_bytes(raw: bytes) -> str:
-    return base64.b64encode(gzip.compress(raw)).decode("ascii")
+    return base64.b64encode(gzip.compress(raw, compresslevel=6)).decode("ascii")
 
 
 def _pack(value):
@@ -331,7 +346,7 @@ def _pack(value):
 
 
 def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, title: str, ui: dict, colors: dict,
-                  system_label) -> dict:
+                  system_label, unchecked_systems=frozenset()) -> dict:
     """Donnees de la page ; proprietes et systemes limites aux elements presents dans la scene."""
     present = present_items(scene)
     data = {
@@ -341,6 +356,7 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
         },
         "systems": systems_payload(
             model_data.get("systems_tree") or {}, model_data.get("system_direct_items") or {}, present, system_label,
+            unchecked_systems,
         ),
     }
     camera = viewer.renderer.GetActiveCamera()
@@ -376,10 +392,12 @@ def render_html(payload: dict, bundle_js: str) -> str:
 
 
 def write_atomic(path: str, text: str) -> None:
-    """Ecrit sans jamais laisser un fichier tronque (fichier temporaire puis remplacement)."""
-    tmp = path + ".tmp"
+    """Ecrit sans jamais laisser un fichier tronque (fichier temporaire unique puis remplacement)."""
+    fd, tmp = tempfile.mkstemp(
+        dir=os.path.dirname(os.path.abspath(path)), prefix=os.path.basename(path) + ".", suffix=".tmp",
+    )
     try:
-        with open(tmp, "w", encoding="utf-8", newline="") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(text)
         os.replace(tmp, path)
     finally:

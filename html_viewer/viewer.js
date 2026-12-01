@@ -5,7 +5,7 @@ import vtkActor from "@kitware/vtk.js/Rendering/Core/Actor";
 import vtkMapper from "@kitware/vtk.js/Rendering/Core/Mapper";
 import vtkPolyData from "@kitware/vtk.js/Common/DataModel/PolyData";
 import vtkDataArray from "@kitware/vtk.js/Common/Core/DataArray";
-import { hiddenItems, nodeState, setChecked, takeTuples, visibleCells } from "./logic.js";
+import { cellOfVertex, hiddenItems, keepCells, nodeState, setChecked, takeTuples, vertexEnds, visibleCells } from "./logic.js";
 
 const ROLES = ["lines", "planars", "load_areas", "support_punctual", "support_linear", "support_planar"];
 const TYPES = { Float32Array, Uint32Array, Int32Array, Uint8Array };
@@ -17,16 +17,18 @@ const VIEWS = {
 };
 const CLICK_MOVE = 4;   // pixels CSS
 const PICK_RADIUS = 4;  // pixels ecran
+// Si les donnees de la page sont illisibles, ses textes le sont aussi.
+const FALLBACK_ERROR = "Impossible d'afficher le modèle. / Unable to display the model.";
 
-const payload = JSON.parse(document.getElementById("data").textContent);
-const ui = payload.ui;
 const view = document.getElementById("view");
 const entries = [];
 const hiddenRoles = new Set();
 const roleBoxes = new Map();
+let payload, ui;
 let systems = [];
 let props = {};
 let selectedKey = null;
+let pickCount = 0;
 let grw, renderer, renderWindow, apiWindow, selector;
 
 function make(tag, text) {
@@ -57,29 +59,40 @@ function cellArray(name, values) {
   return vtkDataArray.newInstance({ name, numberOfComponents: 3, values });
 }
 
+function uniform(color, count) {
+  const rgb = color.map((c) => Math.round(c * 255));
+  const out = new Uint8Array(count * 3);
+  for (let i = 0; i < out.length; i++) out[i] = rgb[i % 3];
+  return out;
+}
+
 function roleOf(key) {
   return key && key.slice(0, key.lastIndexOf(":"));
 }
 
-// Couleurs par cellule : celles de section, la selection surlignee dans tous les acteurs de son role.
-function paint() {
+// Cellules et donnees de cellules d'un polydata ; couleurs toujours presentes : tampon non indexe, cf. pick().
+function setCells(pd, mesh, cells, colors) {
+  pd.getVerts().setData(cells.verts);
+  pd.getLines().setData(cells.lines);
+  pd.getPolys().setData(cells.polys);
+  pd.getCellData().setScalars(cellArray("colors", colors));
+  if (mesh.normals) pd.getCellData().setNormals(cellArray("Normals", takeTuples(mesh.normals, cells.order, 3)));
+  pd.modified();
+}
+
+// Surlignage dans des acteurs a part : les gros tampons ne sont pas touches au clic.
+function highlight() {
   const role = roleOf(selectedKey);
   const index = selectedKey && Number(selectedKey.slice(role.length + 1));
-  const highlight = payload.colors.selection.map((c) => Math.round(c * 255));
   for (const e of entries) {
-    let colors = e.colors;
-    if (e.a.role === role && e.ids.includes(index)) {
-      if (!colors) {
-        const base = e.a.color.map((c) => Math.round(c * 255));
-        colors = new Uint8Array(e.ids.length * 3).map((_, i) => base[i % 3]);
-      } else {
-        colors = colors.slice();
-      }
-      e.ids.forEach((id, k) => id === index && colors.set(highlight, k * 3));
+    const twin = e.twin;
+    if (e.a.role !== role) {
+      twin.actor.setVisibility(false);
+      continue;
     }
-    e.pd.getCellData().setScalars(colors ? cellArray("colors", colors) : null);
-    e.mapper.setScalarVisibility(!!colors);
-    e.pd.modified();
+    const cells = keepCells(e.mesh, (id) => id === index);
+    setCells(twin.pd, e.mesh, cells, uniform(payload.colors.selection, cells.order.length));
+    twin.actor.setVisibility(cells.order.length > 0);
   }
 }
 
@@ -121,22 +134,23 @@ function showProps() {
 function select(key) {
   selectedKey = key;
   showProps();
-  paint();
+  highlight();
   render();
 }
 
 function applyVisibility() {
   const hidden = hiddenItems(systems);
+  let vertices = 0;
   for (const e of entries) {
     const v = visibleCells(e.mesh, e.a.role, hidden, hiddenRoles);
-    e.pd.getVerts().setData(v.verts);
-    e.pd.getLines().setData(v.lines);
-    e.pd.getPolys().setData(v.polys);
+    setCells(e.pd, e.mesh, v, takeTuples(e.mesh.colors, v.order, 3) ?? uniform(e.a.color, v.order.length));
     e.ids = v.ids;
-    e.colors = takeTuples(e.mesh.colors, v.order, 3);
-    if (e.mesh.normals) e.pd.getCellData().setNormals(cellArray("Normals", takeTuples(e.mesh.normals, v.order, 3)));
+    e.ends = vertexEnds(v, e.a.representation);
+    vertices = Math.max(vertices, e.ends.at(-1) ?? 0);
     e.actor.setVisibility(v.order.length > 0);
   }
+  // Au-dela de 2^24 sommets, vtk.js ajoute la passe des 8 bits hauts.
+  selector.setMaximumCellId(vertices - 1);
   if (selectedKey && (hidden.has(selectedKey) || hiddenRoles.has(roleOf(selectedKey)))) selectedKey = null;
   select(selectedKey);
 }
@@ -206,16 +220,15 @@ function setView(name) {
   render();
 }
 
-function addActor(a, mesh) {
-  const pd = vtkPolyData.newInstance();
-  pd.getPoints().setData(mesh.points, 3);
+function makeActor(a, pd) {
   const mapper = vtkMapper.newInstance();
   mapper.setInputData(pd);
   mapper.setScalarModeToUseCellData();
   mapper.setColorModeToDirectScalars();
+  // Sinon chaque clic reconstruit deux fois les tampons de tous les acteurs ; pick() traduit lui-meme les ids.
+  mapper.setPopulateSelectionSettings(false);
   const actor = vtkActor.newInstance();
   actor.setMapper(mapper);
-  actor.setPickable(a.pickable);
   const p = actor.getProperty();
   p.setColor(...a.color);
   p.setOpacity(a.opacity);
@@ -231,7 +244,29 @@ function addActor(a, mesh) {
   p.setSpecularPower(a.specularPower);
   if (a.phong) p.setInterpolationToPhong();
   renderer.addActor(actor);
-  entries.push({ a, mesh, pd, mapper, actor, ids: mesh.element_index, colors: null });
+  return { pd, mapper, actor };
+}
+
+function addActor(a, mesh) {
+  const pd = vtkPolyData.newInstance();
+  pd.getPoints().setData(mesh.points, 3);
+  const base = makeActor(a, pd);
+  base.actor.setPickable(a.pickable);
+  if (a.edge) base.mapper.setRelativeCoincidentTopologyPolygonOffsetParameters(2, 0);   // defaut de vtk.js
+  entries.push({ a, mesh, ...base, ids: mesh.element_index });
+}
+
+// Apres tous les acteurs de base : opaque, un peu plus epais, decale vers la camera comme dans le viewer Qt.
+function addTwin(e) {
+  const pd = vtkPolyData.newInstance();
+  pd.setPoints(e.pd.getPoints());   // memes coordonnees et meme recentrage que la base
+  const twin = makeActor({ ...e.a, color: payload.colors.selection, opacity: 1, lineWidth: e.a.lineWidth + 1, pointSize: e.a.pointSize + 1 }, pd);
+  twin.actor.setPickable(false);
+  twin.actor.setVisibility(false);
+  twin.mapper.setRelativeCoincidentTopologyPolygonOffsetParameters(-4, -4);
+  twin.mapper.setRelativeCoincidentTopologyLineOffsetParameters(-4, -4);
+  twin.mapper.setRelativeCoincidentTopologyPointOffsetParameters(-4, -4);
+  e.twin = twin;
 }
 
 // Pixels CSS depuis le coin haut gauche de #view <-> pixels ecran depuis le coin bas gauche.
@@ -257,9 +292,11 @@ async function pick(x, y) {
   for (const [dx, dy] of offsets) {
     const nodes = data.generateSelection(px + dx, py + dy, px + dx, py + dy);
     if (!nodes || !nodes.length) continue;
+    // attributeID = sommet du tampon (gl_VertexID), pas une cellule
     const { prop, attributeID } = nodes[0].getProperties();
     const e = entries.find((entry) => entry.actor === prop);
-    if (e && attributeID < e.ids.length) return `${e.a.role}:${e.ids[attributeID]}`;
+    const cell = e ? cellOfVertex(e.ends, attributeID) : -1;
+    if (e && cell < e.ids.length) return `${e.a.role}:${e.ids[cell]}`;
   }
   return null;
 }
@@ -273,11 +310,21 @@ function listenClicks() {
     if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) >= CLICK_MOVE) return;
     down = null;
     const rect = view.getBoundingClientRect();
-    select(await pick(event.clientX - rect.left, event.clientY - rect.top));
+    const count = ++pickCount;
+    const key = await pick(event.clientX - rect.left, event.clientY - rect.top);
+    if (count === pickCount) select(key);   // un clic plus recent l'emporte
   });
 }
 
 async function init() {
+  payload = JSON.parse(document.getElementById("data").textContent);
+  ui = payload.ui;
+  document.querySelectorAll("[data-ui]").forEach((el) => {
+    el.textContent = ui[el.dataset.ui] ?? "";
+  });
+  for (const name of ["panel", "fg", "dim", "accent", "border"]) {
+    if (payload.colors[name]) document.documentElement.style.setProperty(`--${name}`, payload.colors[name]);
+  }
   const probe = document.createElement("canvas");
   if (!(probe.getContext("webgl2") || probe.getContext("webgl"))) throw new Error("WebGL indisponible");
   const data = JSON.parse(new TextDecoder().decode(await gunzip(payload.data.b64)));
@@ -297,7 +344,14 @@ async function init() {
   apiWindow = grw.getApiSpecificRenderWindow();
   selector = apiWindow.createSelector();
   selector.setFieldAssociation(1);   // cellules
+  // Reglage global de vtk.js : decalages globaux nuls pour ne pas alourdir le rendu de la base,
+  // celui des aretes repris par acteur (addActor), celui du surlignage relatif (addTwin).
+  vtkMapper.setResolveCoincidentTopologyToPolygonOffset();
+  vtkMapper.setResolveCoincidentTopologyPolygonOffsetParameters(0, 0);
+  vtkMapper.setResolveCoincidentTopologyLineOffsetParameters(0, 0);
+  vtkMapper.setResolveCoincidentTopologyPointOffsetParameters(0, 0);
   payload.actors.forEach((a, i) => addActor(a, meshes[i]));
+  entries.forEach(addTwin);
 
   const c = payload.camera;
   const camera = renderer.getActiveCamera();
@@ -318,14 +372,8 @@ async function init() {
   applyVisibility();
 }
 
-document.querySelectorAll("[data-ui]").forEach((el) => {
-  el.textContent = ui[el.dataset.ui] ?? "";
-});
-for (const name of ["panel", "fg", "dim", "accent", "border"]) {
-  if (payload.colors[name]) document.documentElement.style.setProperty(`--${name}`, payload.colors[name]);
-}
 const ready = init().catch((error) => {
-  document.getElementById("error").textContent = ui.html_page_error;
+  document.getElementById("error").textContent = ui?.html_page_error || FALLBACK_ERROR;
   throw error;
 });
 window.ADV = {
@@ -341,5 +389,8 @@ window.ADV = {
     ids: e.ids.length,
     colors: e.pd.getCellData().getScalars()?.getNumberOfTuples() ?? null,
     normals: e.pd.getCellData().getNormals()?.getNumberOfTuples() ?? null,
+    highlighted: e.twin.actor.getVisibility() ? e.twin.pd.getNumberOfCells() : 0,
   })),
+  // controle : un clic ne doit modifier aucun acteur de base
+  baseState: () => entries.map((e) => [e.pd.getMTime(), e.mapper.getMTime(), e.actor.getMTime(), e.mapper.getPopulateSelectionSettings()]),
 };

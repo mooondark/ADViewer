@@ -34,12 +34,12 @@ def _export(monkeypatch, host, save_to=r"C:\x\out.html", answer="Yes", scene=SCE
     seen = {"dialog": [], "question": [], "warning": [], "critical": [], "information": [], "cursor": []}
     monkeypatch.setattr(
         mw.QFileDialog, "getSaveFileName",
-        lambda *a: seen["dialog"].append(a[2]) or during_save() or (save_to, ""),
+        lambda *a: seen["dialog"].append(a[2]) or seen["cursor"].append("save") or during_save() or (save_to, ""),
     )
     monkeypatch.setattr(
         mw.QMessageBox, "question",
         lambda parent, title, text, buttons, default: seen["question"].append((text, buttons, default))
-        or during_question() or getattr(mw.QMessageBox, answer),
+        or seen["cursor"].append("question") or during_question() or getattr(mw.QMessageBox, answer),
     )
     for kind in ("warning", "critical", "information"):
         monkeypatch.setattr(
@@ -58,7 +58,18 @@ def _export(monkeypatch, host, save_to=r"C:\x\out.html", answer="Yes", scene=SCE
         monkeypatch.setattr(mw.html_export, name, fake)
         seen[name] = fake
     mw.MainWindow.export_html_from_viewer(host)
+    _assert_cursor_never_left(seen["cursor"])
     return seen
+
+
+def _assert_cursor_never_left(events):
+    """Aucun dialogue sous le curseur d'attente, et curseur rendu en sortie (succes, erreur ou abandon)."""
+    depth = 0
+    for event in events:
+        depth += {"wait": 1, "restore": -1}.get(event, 0)
+        assert depth in (0, 1), events
+        assert event in ("wait", "restore") or depth == 0, events
+    assert depth == 0, events
 
 
 def _logged(host):
@@ -100,7 +111,8 @@ def test_yes_limits_to_the_selection(monkeypatch):
     assert seen["build_payload"].call_args.args[1] is limited
     buttons = mw.QMessageBox.Yes | mw.QMessageBox.No | mw.QMessageBox.Cancel
     assert seen["question"] == [(tr_ui("export_html_ask_selection", count=1), buttons, mw.QMessageBox.Yes)]
-    assert [c.args for c in seen["collect_scene"].call_args_list] == [(host.viewer,), (host.viewer, {("lines", 1)})]
+    assert [c.args for c in seen["collect_scene"].call_args_list] == [(host.viewer, None), (host.viewer, {("lines", 1)})]
+    assert seen["cursor"] == ["wait", "restore", "question", "wait", "restore", "save", "wait", "restore", "information"]
     assert seen["build_payload"].call_args.kwargs["fit"] is True
     assert (tr_ui("export_html_scope_selection", count=1), "info") in _logged(host)
 
@@ -132,7 +144,7 @@ def test_dismissed_save_dialog_writes_nothing(monkeypatch):
     host = _host()
     seen = _export(monkeypatch, host, save_to="")
     assert not seen["build_payload"].called and not seen["write_atomic"].called
-    assert seen["cursor"] == [] and _logged(host) == []
+    assert seen["cursor"] == ["wait", "restore", "save"] and _logged(host) == []
 
 
 def test_success_writes_the_bundled_page_and_reports_it(monkeypatch):
@@ -143,6 +155,7 @@ def test_success_writes_the_bundled_page_and_reports_it(monkeypatch):
     kwargs = seen["build_payload"].call_args.kwargs
     assert kwargs["colors"] == {"panel": "#1", "fg": "#2", "dim": "#3", "accent": "#4", "border": "#5"}
     assert kwargs["system_label"] is host._system_tree_label
+    assert kwargs["unchecked_systems"] is host._unchecked_system_eids.return_value
     assert kwargs["ui"] == {k: tr_ui(k) for k in mw.lang_fr.MSG_UI if k.startswith(("html_page_", "html_type_"))}
     assert len(kwargs["ui"]) == 16
     with open(os.path.join(os.path.dirname(mw.__file__), "html_viewer", "viewer.bundle.js"), encoding="utf-8") as f:
@@ -152,7 +165,7 @@ def test_success_writes_the_bundled_page_and_reports_it(monkeypatch):
     assert seen["information"] == [message] and seen["critical"] == []
     assert (message, "info") in _logged(host)
     host._set_analysis_results_output_message.assert_called_once_with(message)
-    assert seen["cursor"] == ["wait", "restore", "information"]
+    assert seen["cursor"] == ["wait", "restore", "save", "wait", "restore", "information"]
 
 
 def _assert_failure(host, seen, details):
@@ -166,7 +179,7 @@ def test_write_failure_reports_and_restores_the_cursor(monkeypatch):
     host = _host()
     seen = _export(monkeypatch, host, write_error=PermissionError("verrou"))
     _assert_failure(host, seen, "verrou")
-    assert seen["cursor"] == ["wait", "restore", "critical"]
+    assert seen["cursor"] == ["wait", "restore", "save", "wait", "restore", "critical"]
 
 
 def test_missing_bundle_is_reported(monkeypatch, tmp_path):
@@ -175,14 +188,14 @@ def test_missing_bundle_is_reported(monkeypatch, tmp_path):
     seen = _export(monkeypatch, host)
     assert len(seen["critical"]) == 1 and "viewer.bundle.js" in seen["critical"][0]
     assert not seen["write_atomic"].called
-    assert seen["cursor"] == ["wait", "restore", "critical"]
+    assert seen["cursor"] == ["wait", "restore", "save", "wait", "restore", "critical"]
 
 
 def test_collection_failure_is_reported_even_without_a_message(monkeypatch):
     host = _host()
     seen = _export(monkeypatch, host, collect=AssertionError())
     _assert_failure(host, seen, "AssertionError")
-    assert seen["dialog"] == [] and seen["cursor"] == ["critical"]
+    assert seen["dialog"] == [] and seen["cursor"] == ["wait", "restore", "critical"]
 
 
 @pytest.mark.parametrize("dialog", ["during_question", "during_save"])
@@ -198,4 +211,27 @@ def test_a_model_loaded_during_a_dialog_cancels_the_export(monkeypatch, dialog):
     assert seen["warning"] == [message] and seen["information"] == [] and seen["critical"] == []
     assert _logged(host) == [(message, "warn")]
     host._set_analysis_results_output_message.assert_called_once_with(message)
-    assert seen["cursor"] == ["warning"]
+    assert seen["cursor"] == ["wait", "restore", "question", "wait", "restore", "save", "warning"]
+
+
+def test_unchecked_systems_are_read_from_the_structure_branch_only():
+    app = mw.QApplication.instance() or mw.QApplication([])
+    host = MagicMock(_LOAD_NODE_ROLE=mw.MainWindow._LOAD_NODE_ROLE, systems_tree=mw.QTreeWidget())
+
+    def item(parent, eid, state, kind=None):
+        node = mw.QTreeWidgetItem([str(eid)])
+        node.setData(0, mw.Qt.UserRole, eid)
+        node.setData(0, mw.MainWindow._LOAD_NODE_ROLE, kind)
+        node.setCheckState(0, state)
+        if parent is None:
+            host.systems_tree.addTopLevelItem(node)
+        else:
+            parent.addChild(node)
+        return node
+
+    root = item(None, 1, mw.Qt.PartiallyChecked)
+    item(root, 2, mw.Qt.Unchecked)
+    item(root, 3, mw.Qt.Checked)
+    loads = item(None, None, mw.Qt.Unchecked, "loads_root")
+    item(loads, 50, mw.Qt.Unchecked, "case")
+    assert mw.MainWindow._unchecked_system_eids(host) == {2}

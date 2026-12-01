@@ -1,4 +1,4 @@
-// Controles de la visionneuse sur la page d'essai : node check.js [page.html]
+// Controles de la visionneuse sur les pages d'essai (trois modes d'affichage) : node check.js [page.html]
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -15,6 +15,7 @@ const BROWSERS = [
   "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
 ];
 const HOSTILE = "</script><img src=x onerror=window.hacked=1>";
+const MODES = ["profiles_hidden", "profiles_wire", "wireframe"];
 const TYPES = { Float32Array, Uint32Array, Int32Array, Uint8Array };
 const OUT = path.join(os.tmpdir(), "adv-check");
 
@@ -33,7 +34,8 @@ function readPage(file) {
   return { payload, data: JSON.parse(gunzip(payload.data).toString("utf8")) };
 }
 
-// Point a viser par element : centre de sa cellule la plus proche de son centre.
+// Point a viser par element, sur sa cellule la plus proche de son centre : centre d'une face pleine,
+// milieu du premier segment d'une ligne ou d'une face en filaire (le centre d'un contour est vide).
 function targets(payload) {
   const cells = new Map();
   for (const actor of payload.actors.filter((a) => a.pickable)) {
@@ -42,12 +44,10 @@ function targets(payload) {
     let c = 0;
     for (const kind of ["verts", "lines", "polys"]) {
       const flat = unpack(actor[kind]);
+      const onEdge = kind === "lines" || (kind === "polys" && actor.representation === 1);
       for (let i = 0; i < flat.length; i += flat[i] + 1, c++) {
-        const p = [0, 1, 2].map((k) => {
-          let sum = 0;
-          for (let j = 1; j <= flat[i]; j++) sum += points[flat[i + j] * 3 + k];
-          return sum / flat[i];
-        });
+        const ids = onEdge ? [flat[i + 1], flat[i + 2]] : flat.slice(i + 1, i + 1 + flat[i]);
+        const p = [0, 1, 2].map((k) => ids.reduce((sum, id) => sum + points[id * 3 + k], 0) / ids.length);
         const key = `${actor.role}:${index[c]}`;
         if (!cells.has(key)) cells.set(key, []);
         cells.get(key).push(p);
@@ -63,126 +63,231 @@ function targets(payload) {
   return out;
 }
 
-async function main() {
-  let file = process.argv[2];
-  if (!file) {
-    fs.mkdirSync(OUT, { recursive: true });
-    file = path.join(OUT, "page.html");
-    const env = { ...process.env };
-    delete env.QT_QPA_PLATFORM;   // le viewer reel a besoin de la plateforme windows
-    const run = spawnSync("python", [path.join(__dirname, "make_fixture.py"), file], { env, stdio: "inherit" });
-    assert.equal(run.status, 0, "make_fixture.py");
-  }
+// Regles sans navigateur, sur logic.js tel quel (import ESM depuis son texte).
+async function checkLogic() {
+  const source = fs.readFileSync(path.join(__dirname, "logic.js"), "utf8");
+  const logic = await import("data:text/javascript," + encodeURIComponent(source));
+  const cells = {
+    verts: Uint32Array.of(1, 0, 2, 1, 2),
+    lines: Uint32Array.of(3, 0, 1, 2, 1, 3),
+    polys: Uint32Array.of(4, 0, 1, 2, 3, 2, 0, 1, 3, 0, 1, 2),
+  };
+  // sommets : verts n ; lignes 2(n-1) ; faces 3(n-2) en surface, 2n en filaire, n en points ; degenerees 0
+  assert.deepEqual(logic.vertexEnds(cells, 2), [1, 3, 7, 7, 13, 13, 16]);
+  assert.deepEqual(logic.vertexEnds(cells, 1), [1, 3, 7, 7, 15, 15, 21]);
+  assert.deepEqual(logic.vertexEnds(cells, 0), [1, 3, 6, 7, 11, 13, 16]);
+  const ends = logic.vertexEnds(cells, 2);
+  assert.deepEqual([0, 1, 2, 3, 6, 7, 12, 13, 15, 16].map((v) => logic.cellOfVertex(ends, v)), [0, 1, 1, 2, 2, 4, 4, 6, 6, 7]);
+
+  // etats du viewer : parent avec un enfant retire coche et un enfant garde decoche -> partiel
+  const leaf = (items, checked) => ({ label: "", items, children: [], checked, pruned: [] });
+  const tree = [{ label: "", items: ["lines:0"], children: [leaf(["lines:1"], false)], checked: true, pruned: ["checked"] }];
+  assert.equal(logic.nodeState(tree[0]), "partial");
+  assert.deepEqual([...logic.hiddenItems(tree)], ["lines:1"]);
+  logic.setChecked(tree[0], false);
+  assert.equal(logic.nodeState(tree[0]), "unchecked");
+  assert.deepEqual([...logic.hiddenItems(tree)].sort(), ["lines:0", "lines:1"]);
+  logic.setChecked(tree[0].children[0], true);
+  assert.equal(logic.nodeState(tree[0]), "partial");
+  assert.deepEqual([...logic.hiddenItems(tree)], []);
+}
+
+async function launch() {
+  const executablePath = BROWSERS.find((p) => fs.existsSync(p));
+  assert.ok(executablePath, "Edge ou Chrome introuvable");
+  return puppeteer.launch({
+    executablePath, headless: true, args: ["--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"],
+  });
+}
+
+function makeFixture(mode) {
+  fs.mkdirSync(OUT, { recursive: true });
+  const file = path.join(OUT, `${mode}.html`);
+  const env = { ...process.env };
+  delete env.QT_QPA_PLATFORM;   // le viewer reel a besoin de la plateforme windows
+  const run = spawnSync("python", [path.join(__dirname, "make_fixture.py"), file, mode], { env, stdio: "inherit" });
+  assert.equal(run.status, 0, "make_fixture.py");
+  return file;
+}
+
+// Donnees illisibles : message lisible, meme sans les textes de la page.
+async function checkCorrupted(browser, file) {
+  const broken = path.join(OUT, "corrompu.html");
+  const page = fs.readFileSync(file, "utf8");
+  const start = page.indexOf(">", page.indexOf('<script type="application/json" id="data">')) + 1;
+  fs.writeFileSync(broken, page.slice(0, start) + '{"ui": ' + page.slice(page.indexOf("</script>", start)));
+  const tab = await browser.newPage();
+  await tab.goto(pathToFileURL(broken).href);
+  const failed = await tab.evaluate(() => window.ADV.ready.then(() => false, () => true));
+  assert.ok(failed);
+  assert.match(await tab.$eval("#error", (el) => el.textContent), /Unable to display the model/);
+  await tab.close();
+  console.log("check OK : donnees illisibles");
+}
+
+async function checkPage(browser, file) {
   const { payload, data } = readPage(file);
   const centers = targets(payload);
   const roles = new Map(payload.actors.map((a) => [a.name, a.role]));
-  const executablePath = BROWSERS.find((p) => fs.existsSync(p));
-  assert.ok(executablePath, "Edge ou Chrome introuvable");
-
-  const browser = await puppeteer.launch({
-    executablePath, headless: true, args: ["--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"],
+  const page = await browser.newPage();
+  const errors = [];
+  const requests = [];
+  page.on("console", (msg) => msg.type() === "error" && errors.push(msg.text()));
+  page.on("pageerror", (error) => errors.push(error.message));
+  const cdp = await page.createCDPSession();
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", {
+    offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
   });
+  cdp.on("Network.requestWillBeSent", (e) => requests.push(e.request.url));
+  cdp.on("Network.webSocketCreated", (e) => requests.push(e.url));
+  await page.evaluateOnNewDocument(() => {
+    window.cspViolations = [];
+    document.addEventListener("securitypolicyviolation", (e) => window.cspViolations.push(e.violatedDirective));
+  });
+  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1.5 });
+  await page.goto(pathToFileURL(file).href);
+
+  // chargement
+  await page.evaluate(() => window.ADV.ready);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(await page.evaluate(() => window.cspViolations), []);
+  assert.equal(await page.$eval("#error", (el) => el.textContent), "");
+  await page.screenshot({ path: file.replace(/\.html$/, ".png") });
+
+  const view = await page.$eval("#view", (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top };
+  });
+  const project = (key) => page.evaluate((p) => ADV.project(p), centers.get(key));
+  const pick = async (key) => page.evaluate(([x, y]) => ADV.pick(x, y), await project(key));
+  const selected = () => page.evaluate(() => ADV.selected());
+  const counts = () => page.evaluate(() => ADV.counts());
+  const baseState = () => page.evaluate(() => ADV.baseState());
+  const click = async (x, y, expected) => {
+    await page.mouse.click(view.x + x, view.y + y);
+    await page.waitForFunction((k) => ADV.selected() === k, { timeout: 3000 }, expected).catch(() => {});
+    assert.equal(await selected(), expected);
+  };
+  // clic reel sur l'element, surligne dans ses seuls acteurs, sans toucher aux acteurs de base
+  const clickKey = async (key) => {
+    const before = await baseState();
+    await click(...(await project(key)), key);
+    assert.deepEqual(await baseState(), before, `${key} : acteurs de base modifies par le clic`);
+    for (const c of await counts()) assert.ok(c.highlighted === 0 || roles.get(c.name) === key.split(":")[0], c.name);
+    assert.ok((await counts()).some((c) => c.highlighted > 0), `${key} non surligne`);
+  };
+  const props = () => page.$eval("#props", (el) => el.textContent);
+  const box = (p) => page.$eval(`#systems input[data-path="${p}"]`, (el) => [el.checked, el.indeterminate]);
+
+  // ouverture : etats du viewer (Secondaire decoche, Appuis partiel), aucun element masque
+  assert.ok((await baseState()).every((s) => s[3] === false));
+  assert.deepEqual(await box("1"), [false, true]);
+  assert.deepEqual(await box("1.0"), [false, false]);
+  assert.ok(!(await page.$eval("#systems", (el) => el.textContent)).includes("Vide"));
+
+  // clic
+  const keys = [...centers.keys()].sort();
+  assert.deepEqual(keys, ["lines:0", "lines:1", "lines:2", "planars:0", "support_punctual:0"]);
+  for (const key of keys) {
+    await clickKey(key);
+    assert.equal(await page.$eval("#props h3", (el) => el.textContent), data.props[key].title);
+  }
+  const before = await baseState();
+  await click(3, 3, null);
+  assert.deepEqual(await baseState(), before);
+  assert.ok((await counts()).every((c) => c.highlighted === 0));
+  assert.equal(await props(), payload.ui.html_page_no_selection);
+
+  // deux clics rapproches : le dernier l'emporte
+  const [x1, y1] = await project("lines:0");
+  const [x2, y2] = await project("lines:2");
+  await page.evaluate(([a, b]) => {
+    const target = document.getElementById("view");   // pas le canvas : l'interacteur vtk.js n'est pas concerne
+    for (const [x, y] of [a, b]) {
+      const init = { bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true };
+      target.dispatchEvent(new PointerEvent("pointerdown", init));
+      target.dispatchEvent(new PointerEvent("pointerup", init));
+    }
+  }, [[view.x + x1, view.y + y1], [view.x + x2, view.y + y2]]);
+  await page.waitForFunction(() => ADV.selected() !== null, { timeout: 3000 });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(await selected(), "lines:2");
+
+  // type masque
+  await clickKey("lines:0");
+  await page.evaluate(() => ADV.setTypeVisible("lines", false));
+  for (const c of await counts()) if (roles.get(c.name) === "lines") assert.equal(c.cells, 0, c.name);
+  for (const key of ["lines:0", "lines:1", "lines:2"]) assert.ok(!String(await pick(key)).startsWith("lines:"), key);
+  assert.equal(await selected(), null);
+  assert.equal(await props(), payload.ui.html_page_no_selection);
+  assert.ok((await counts()).every((c) => c.highlighted === 0));
+  await page.evaluate(() => ADV.setTypeVisible("lines", true));
+  assert.equal(await pick("lines:0"), "lines:0");
+
+  // systemes : Structure [0] > Niveau 1 [0,0] (lines:0, lines:1), nom hostile [0,1] (lines:1, planars:0)
+  await clickKey("lines:0");
+  await page.evaluate(() => ADV.setSystemChecked([0, 0], false));
+  assert.equal(await selected(), null);
+  assert.notEqual(await pick("lines:0"), "lines:0");
+  for (const key of ["lines:1", "lines:2", "planars:0", "support_punctual:0"]) await clickKey(key);   // cellules decalees
+  assert.deepEqual(await box("0.0"), [false, false]);
+  assert.deepEqual(await box("0"), [false, true]);
+  await page.evaluate(() => ADV.setSystemChecked([0], false));
+  assert.deepEqual(await box("0"), [false, false]);
+  assert.deepEqual(await box("0.0"), [false, false]);
+  assert.deepEqual(await box("0.1"), [false, false]);
+  for (const key of ["lines:1", "planars:0"]) assert.notEqual(await pick(key), key);
+  for (const key of ["lines:2", "support_punctual:0"]) await clickKey(key);
+
+  // alignement, avec une selection surlignee
+  await clickKey("lines:2");
+  const masked = await counts();
+  if (payload.actors.some((a) => a.normals)) assert.ok(masked.some((c) => c.normals !== null));
+  assert.ok(masked.some((c) => c.cells > 0));
+  for (const c of masked) {
+    assert.equal(c.ids, c.cells, c.name);
+    assert.equal(c.colors, c.cells, `${c.name} colors`);
+    assert.ok(c.normals === null || c.normals === c.cells, `${c.name} normals`);
+  }
+  await page.evaluate(() => ADV.setSystemChecked([0], true));
+  assert.deepEqual(await box("0"), [true, false]);
+  for (const key of keys) assert.equal(await pick(key), key);
+
+  // systemes du viewer : Appuis [1] (support_punctual:0) > Secondaire [1,0] (lines:1) et un enfant retire coche
+  await page.evaluate(() => ADV.setSystemChecked([1, 0], true));
+  assert.deepEqual(await box("1"), [true, false]);
+  await page.evaluate(() => ADV.setSystemChecked([1, 0], false));
+  assert.deepEqual(await box("1"), [false, true]);
+  assert.equal(await pick("support_punctual:0"), "support_punctual:0");
+  await page.evaluate(() => ADV.setSystemChecked([1], false));
+  assert.deepEqual(await box("1"), [false, false]);
+  assert.notEqual(await pick("support_punctual:0"), "support_punctual:0");
+  assert.equal(await pick("lines:1"), "lines:1");   // aussi dans Structure, cochee
+  await page.evaluate(() => ADV.setSystemChecked([1], true));
+  assert.deepEqual(await box("1"), [true, false]);
+  assert.deepEqual(await box("1.0"), [true, false]);
+  for (const key of keys) assert.equal(await pick(key), key);
+
+  // nom hostile
+  assert.ok((await page.$eval("#systems", (el) => el.textContent)).includes(HOSTILE));
+  assert.equal(await page.evaluate(() => typeof window.hacked), "undefined");
+  assert.equal(await page.evaluate(() => document.querySelectorAll("img").length), 0);
+
+  // reseau, erreurs sur toute la session
+  assert.deepEqual(requests.filter((url) => /^(https?|wss?):/i.test(url)), []);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("check OK :", file);
+}
+
+async function main() {
+  await checkLogic();
+  const files = process.argv[2] ? [process.argv[2]] : MODES.map(makeFixture);
+  const browser = await launch();
   try {
-    const page = await browser.newPage();
-    const errors = [];
-    const requests = [];
-    page.on("console", (msg) => msg.type() === "error" && errors.push(msg.text()));
-    page.on("pageerror", (error) => errors.push(error.message));
-    const cdp = await page.createCDPSession();
-    await cdp.send("Network.enable");
-    await cdp.send("Network.emulateNetworkConditions", {
-      offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
-    });
-    cdp.on("Network.requestWillBeSent", (e) => requests.push(e.request.url));
-    cdp.on("Network.webSocketCreated", (e) => requests.push(e.url));
-    await page.evaluateOnNewDocument(() => {
-      window.cspViolations = [];
-      document.addEventListener("securitypolicyviolation", (e) => window.cspViolations.push(e.violatedDirective));
-    });
-    await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1.5 });
-    await page.goto(pathToFileURL(file).href);
-
-    // chargement
-    await page.evaluate(() => window.ADV.ready);
-    assert.deepEqual(errors, []);
-    assert.deepEqual(await page.evaluate(() => window.cspViolations), []);
-    assert.equal(await page.$eval("#error", (el) => el.textContent), "");
-    await page.screenshot({ path: path.join(OUT, "screen.png") });
-
-    const view = await page.$eval("#view", (el) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top };
-    });
-    const project = (key) => page.evaluate((p) => ADV.project(p), centers.get(key));
-    const pick = async (key) => page.evaluate(([x, y]) => ADV.pick(x, y), await project(key));
-    const selected = () => page.evaluate(() => ADV.selected());
-    const counts = () => page.evaluate(() => ADV.counts());
-    const click = async (x, y, expected) => {
-      await page.mouse.click(view.x + x, view.y + y);
-      await page.waitForFunction((k) => ADV.selected() === k, { timeout: 3000 }, expected).catch(() => {});
-      assert.equal(await selected(), expected);
-    };
-    const props = () => page.$eval("#props", (el) => el.textContent);
-    const box = (p) => page.$eval(`#systems input[data-path="${p}"]`, (el) => [el.checked, el.indeterminate]);
-
-    // clic
-    const keys = [...centers.keys()].sort();
-    assert.deepEqual(keys, ["lines:0", "lines:1", "lines:2", "planars:0", "support_punctual:0"]);
-    for (const key of keys) {
-      const [x, y] = await project(key);
-      await click(x, y, key);
-      assert.equal(await page.$eval("#props h3", (el) => el.textContent), data.props[key].title);
-    }
-    await click(3, 3, null);
-    assert.equal(await props(), payload.ui.html_page_no_selection);
-
-    // type masque
-    await click(...(await project("lines:0")), "lines:0");
-    await page.evaluate(() => ADV.setTypeVisible("lines", false));
-    for (const c of await counts()) if (roles.get(c.name) === "lines") assert.equal(c.cells, 0, c.name);
-    for (const key of ["lines:0", "lines:1", "lines:2"]) assert.ok(!String(await pick(key)).startsWith("lines:"), key);
-    assert.equal(await selected(), null);
-    assert.equal(await props(), payload.ui.html_page_no_selection);
-    await page.evaluate(() => ADV.setTypeVisible("lines", true));
-    assert.equal(await pick("lines:0"), "lines:0");
-
-    // systemes : Structure [0] > Niveau 1 [0,0] (lines:0, lines:1), nom hostile [0,1] (lines:1, planars:0)
-    await click(...(await project("lines:0")), "lines:0");
-    await page.evaluate(() => ADV.setSystemChecked([0, 0], false));
-    assert.equal(await selected(), null);
-    assert.notEqual(await pick("lines:0"), "lines:0");
-    assert.equal(await pick("lines:1"), "lines:1");
-    assert.deepEqual(await box("0.0"), [false, false]);
-    assert.deepEqual(await box("0"), [false, true]);
-    await page.evaluate(() => ADV.setSystemChecked([0], false));
-    assert.deepEqual(await box("0"), [false, false]);
-    assert.deepEqual(await box("0.0"), [false, false]);
-    assert.deepEqual(await box("0.1"), [false, false]);
-    for (const key of ["lines:1", "planars:0"]) assert.notEqual(await pick(key), key);
-    for (const key of ["lines:2", "support_punctual:0"]) assert.equal(await pick(key), key);
-
-    // alignement, avec une selection surlignee
-    await click(...(await project("lines:2")), "lines:2");
-    const masked = await counts();
-    assert.ok(masked.some((c) => c.colors !== null) && masked.some((c) => c.normals !== null));
-    assert.ok(masked.some((c) => c.cells > 0));
-    for (const c of masked) {
-      assert.equal(c.ids, c.cells, c.name);
-      for (const key of ["colors", "normals"]) assert.ok(c[key] === null || c[key] === c.cells, `${c.name} ${key}`);
-    }
-    await page.evaluate(() => ADV.setSystemChecked([0], true));
-    assert.deepEqual(await box("0"), [true, false]);
-    for (const key of keys) assert.equal(await pick(key), key);
-
-    // nom hostile
-    assert.ok((await page.$eval("#systems", (el) => el.textContent)).includes(HOSTILE));
-    assert.equal(await page.evaluate(() => typeof window.hacked), "undefined");
-    assert.equal(await page.evaluate(() => document.querySelectorAll("img").length), 0);
-
-    // reseau, erreurs sur toute la session
-    assert.deepEqual(requests.filter((url) => /^(https?|wss?):/i.test(url)), []);
-    assert.deepEqual(errors, []);
-    console.log("check OK :", file);
+    for (const file of files) await checkPage(browser, file);
+    await checkCorrupted(browser, files[0]);
   } finally {
     await browser.close();
   }

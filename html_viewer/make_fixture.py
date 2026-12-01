@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Page d'essai de la visionneuse : python make_fixture.py <sortie.html>"""
+"""Page d'essai de la visionneuse : python make_fixture.py <sortie.html> [mode d'affichage]"""
 
 import os
 import sys
@@ -23,6 +23,7 @@ UI = {
     "html_type_support_punctual": "Appuis ponctuels", "html_type_support_linear": "Appuis linéaires",
     "html_type_support_planar": "Appuis surfaciques",
 }
+UNCHECKED = {6}
 COLORS = {"panel": "#202124", "fg": "#e8eaed", "dim": "#9aa0a6", "accent": "#8ab4f8", "border": "#3c4043"}
 SECTIONS = {1: {"name": "IPE 300", "type": "I_SYMETRIC"}, 2: {"name": "CHS 114.3x5", "type": "CIRCULAR_TUBE"},
             3: {"name": "RECT 30 20"}}
@@ -45,7 +46,9 @@ def model():
         1: {"name": "Structure", "children": [2, 3]},
         2: {"name": "Niveau 1", "children": []},
         3: {"name": HOSTILE, "children": []},
-        4: {"name": "Appuis", "children": []},
+        4: {"name": "Appuis", "children": [5, 6]},
+        5: {"name": "Vide", "children": []},        # sans element : retire de la page, coche
+        6: {"name": "Secondaire", "children": []},  # decoche dans le viewer (UNCHECKED)
     }
     return ad_model_data.build_model_data({
         "lines": lines, "line_sections": sections, "line_properties": props,
@@ -58,21 +61,22 @@ def model():
             2: [{"role": "lines", "index": 0}, {"role": "lines", "index": 1}],
             3: [{"role": "lines", "index": 1}, {"role": "planars", "index": 0}],
             4: [{"role": "support_punctual", "index": 0}],
+            6: [{"role": "lines", "index": 1}],
         },
     })
 
 
-def main(out):
+def main(out, mode="profiles_hidden"):
     app = QApplication.instance() or QApplication([])
     viewer = VTKViewerWidget()
     viewer.set_color_by_section(True)
     data = model()
     viewer.load_model(data)
-    viewer.set_display_mode("profiles_hidden")
+    viewer.set_display_mode(mode)
     scene = html_export.collect_scene(viewer)
     payload = html_export.build_payload(
         viewer, scene, data, fit=False, title="Modèle d'essai", ui=UI, colors=COLORS,
-        system_label=lambda node: node["name"],
+        system_label=lambda node: node["name"], unchecked_systems=UNCHECKED,
     )
     with open(os.path.join(HERE, "viewer.bundle.js"), encoding="utf-8") as f:
         bundle = f.read()
@@ -81,4 +85,4 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:3])

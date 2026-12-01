@@ -1,14 +1,15 @@
-// Regles sans DOM ni vtk.js : cases des systemes et masquage des cellules.
+// Regles sans DOM ni vtk.js : cases des systemes, masquage des cellules, sommets du clic.
 
-// Comme Qt.ItemIsAutoTristate : un parent reflete ses enfants.
+// Comme Qt.ItemIsAutoTristate : un parent reflete ses enfants, y compris ceux retires de l'export (pruned).
 export function nodeState(node) {
-  if (!node.children.length) return node.checked === false ? "unchecked" : "checked";
-  const states = new Set(node.children.map(nodeState));
-  return states.size === 1 && !states.has("partial") ? [...states][0] : "partial";
+  const states = [...node.children.map(nodeState), ...node.pruned];
+  if (!states.length) return node.checked ? "checked" : "unchecked";
+  return states.every((s) => s === states[0]) ? states[0] : "partial";
 }
 
 export function setChecked(node, checked) {
   node.checked = checked;
+  node.pruned = node.pruned.map(() => (checked ? "checked" : "unchecked"));
   node.children.forEach((child) => setChecked(child, checked));
 }
 
@@ -25,28 +26,32 @@ export function hiddenItems(systems) {
   return new Set([...off].filter((key) => !on.has(key)));
 }
 
-// Cellules gardees, dans l'ordre verts, lines, polys ; order = index des cellules d'origine.
-export function visibleCells(mesh, role, hiddenItems, hiddenRoles) {
-  const roleHidden = hiddenRoles.has(role);
-  const prefix = role + ":";
-  const hidden = new Set([...hiddenItems].filter((key) => key.startsWith(prefix)).map((key) => Number(key.slice(prefix.length))));
+// Cellules dont l'index d'element passe keep, dans l'ordre verts, lines, polys ; order = index des cellules d'origine.
+export function keepCells(mesh, keep) {
   const index = mesh.element_index;
   const order = [];
   const out = { order };
   let c = 0;
   for (const kind of ["verts", "lines", "polys"]) {
     const flat = mesh[kind];
-    const kept = new Uint32Array(roleHidden ? 0 : flat.length);
+    const kept = new Uint32Array(flat.length);
     let n = 0;
     for (let i = 0; i < flat.length; i += flat[i] + 1, c++) {
-      if (roleHidden || hidden.has(index[c])) continue;
+      if (!keep(index[c])) continue;
       for (let j = i; j <= i + flat[i]; j++) kept[n++] = flat[j];
       order.push(c);
     }
-    out[kind] = kept.subarray(0, n);
+    out[kind] = kept.slice(0, n);
   }
   out.ids = takeTuples(index, order, 1);
   return out;
+}
+
+export function visibleCells(mesh, role, hiddenItems, hiddenRoles) {
+  if (hiddenRoles.has(role)) return keepCells(mesh, () => false);
+  const prefix = role + ":";
+  const hidden = new Set([...hiddenItems].filter((key) => key.startsWith(prefix)).map((key) => Number(key.slice(prefix.length))));
+  return keepCells(mesh, (id) => !hidden.has(id));
 }
 
 export function takeTuples(array, order, size) {
@@ -56,4 +61,35 @@ export function takeTuples(array, order, size) {
     for (let j = 0; j < size; j++) out[k * size + j] = array[order[k] * size + j];
   }
   return out;
+}
+
+// Fin (exclue) des sommets de chaque cellule dans le tampon non indexe de vtk.js, ou le clic lit
+// gl_VertexID : regles CELL_COUNTERS de CellArrayBufferObject. representation : 0 points, 1 filaire, 2 surface.
+export function vertexEnds(cells, representation) {
+  const ends = [];
+  let total = 0;
+  for (const kind of ["verts", "lines", "polys"]) {
+    const flat = cells[kind];
+    for (let i = 0; i < flat.length; i += flat[i] + 1) {
+      const n = flat[i];
+      if (kind === "verts" || representation === 0) total += n;
+      else if (kind === "lines") total += n > 1 ? 2 * (n - 1) : 0;
+      else if (representation === 1) total += n > 2 ? 2 * n : 0;
+      else total += n > 2 ? 3 * (n - 2) : 0;
+      ends.push(total);
+    }
+  }
+  return ends;
+}
+
+// Premiere cellule dont la fin depasse le sommet ; ends.length si hors limites.
+export function cellOfVertex(ends, vertex) {
+  let lo = 0;
+  let hi = ends.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ends[mid] > vertex) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
 }

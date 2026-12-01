@@ -4105,6 +4105,17 @@ class MainWindow(QMainWindow):
                     family_item.addChild(new_item(label, case["eid"], self._load_tree_tooltip(model_data, [case["eid"]]), "case"))
             loads_root.setExpanded(True)  # familles visibles, cas replies
 
+    def _unchecked_system_eids(self) -> set:
+        """Systemes de structure decoches dans l'arbre (les charges a part)."""
+        unchecked = set()
+        it = QTreeWidgetItemIterator(self.systems_tree)
+        while it.value():
+            item = it.value()
+            if item.data(0, self._LOAD_NODE_ROLE) is None and item.checkState(0) == Qt.Unchecked:
+                unchecked.add(item.data(0, Qt.UserRole))
+            it += 1
+        return unchecked
+
     def _apply_systems_visibility(self):
         """Masque dans la vue 3D les elements des systemes decoches, sauf ceux
         qui appartiennent aussi a un systeme coche (ou partiellement coche)."""
@@ -5761,8 +5772,16 @@ class MainWindow(QMainWindow):
         if self._profiles_worker is not None:
             QMessageBox.warning(self, title, tr_ui("export_html_busy"))
             return
+
+        def collect(selection=None):
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                return html_export.collect_scene(self.viewer, selection)
+            finally:
+                QApplication.restoreOverrideCursor()
+
         try:
-            scene = html_export.collect_scene(self.viewer)
+            scene = collect()
             if not scene:
                 QMessageBox.warning(self, title, tr_ui("export_html_empty"))
                 return
@@ -5777,7 +5796,7 @@ class MainWindow(QMainWindow):
                     return
                 limit = answer == QMessageBox.Yes
                 if limit:
-                    scene = html_export.collect_scene(self.viewer, chosen)
+                    scene = collect(chosen)
 
             path = model_data.get("normalized_path") or ""
             stem = os.path.splitext(path)[0]
@@ -5808,6 +5827,7 @@ class MainWindow(QMainWindow):
                         if key.startswith(("html_page_", "html_type_"))},
                     colors=dict(zip(("panel", "fg", "dim", "accent", "border"), self._ribbon_colors())),
                     system_label=self._system_tree_label,
+                    unchecked_systems=self._unchecked_system_eids(),
                 )
                 html_export.write_atomic(out_path, html_export.render_html(payload, bundle))
             finally:

@@ -356,13 +356,34 @@ def test_systems_keep_only_present_items_and_their_parents():
     direct = {10: [item(1)], 22: [item(7)], 23: [item(0), item(7)], 31: [item(7)]}
     result = html_export.systems_payload(tree, direct, {("lines", 0), ("lines", 1)}, lambda n: n["name"])
     assert result == [
-        {"label": "Racine B", "items": [], "children": [
-            {"label": "Niveau", "items": [], "children": [
-                {"label": "Feuille", "items": ["lines:0"], "children": []},
+        {"label": "Racine B", "items": [], "checked": True, "pruned": ["checked"], "children": [
+            {"label": "Niveau", "items": [], "checked": True, "pruned": [], "children": [
+                {"label": "Feuille", "items": ["lines:0"], "checked": True, "pruned": [], "children": []},
             ]},
         ]},
-        {"label": "Racine A", "items": ["lines:1"], "children": []},
+        {"label": "Racine A", "items": ["lines:1"], "checked": True, "pruned": [], "children": []},
     ]
+
+
+def test_systems_keep_the_viewer_states_without_the_pruned_names():
+    # Parent avec elements directs : enfant retire coche, enfant garde decoche -> partiel comme dans Qt
+    tree = {"roots": [1], "nodes": {
+        1: {"name": "Parent", "children": [2, 3]},
+        2: {"name": "Vide-secret", "children": [4, 5]},
+        3: {"name": "Decoche", "children": []},
+        4: {"name": "a", "children": []},
+        5: {"name": "b", "children": []},
+    }}
+    direct = {1: [{"role": "lines", "index": 0}], 3: [{"role": "lines", "index": 1}], 4: [{"role": "lines", "index": 9}]}
+    present = {("lines", 0), ("lines", 1)}
+    result = html_export.systems_payload(tree, direct, present, lambda n: n["name"], unchecked={3, 5})
+    assert result == [{"label": "Parent", "items": ["lines:0"], "checked": True, "pruned": ["partial"], "children": [
+        {"label": "Decoche", "items": ["lines:1"], "checked": False, "pruned": [], "children": []},
+    ]}]
+    assert "secret" not in json.dumps(result)
+    tree["nodes"][2]["children"] = []
+    assert html_export.systems_payload(tree, direct, present, lambda n: n["name"], unchecked={3})[0]["pruned"] == ["checked"]
+    assert html_export.systems_payload(tree, direct, present, lambda n: n["name"], unchecked={2, 3})[0]["checked"] is False
 
 
 def test_payload_only_describes_present_items():
@@ -371,7 +392,7 @@ def test_payload_only_describes_present_items():
     data = json.loads(text)
     assert set(data["props"]) == {"%s:%d" % p for p in html_export.present_items(scene)} == {"lines:0", "lines:2"}
     assert data["props"]["lines:2"]["title"] == "Bar 2"
-    assert data["systems"] == [{"label": "Niveau", "items": ["lines:0"], "children": []}]
+    assert data["systems"] == [{"label": "Niveau", "items": ["lines:0"], "children": [], "checked": True, "pruned": []}]
     assert "Absent-secret" not in text
     assert payload["title"] == "Projet" and payload["ui"] == UI
     assert payload["colors"] == {**COLORS, "selection": [1.0, 0.0, 0.0], "background": [0.0, 0.0, 0.0]}
@@ -449,6 +470,8 @@ def test_write_atomic_writes_utf8_without_newline_translation(tmp_path):
 def test_failed_write_keeps_the_old_file_and_no_temp(tmp_path, monkeypatch):
     target = tmp_path / "page.html"
     target.write_text("ancien", encoding="utf-8")
+    user_tmp = tmp_path / "page.html.tmp"   # fichier de l'utilisateur, pas le notre
+    user_tmp.write_bytes(b"a garder")
 
     def locked(source, destination):
         raise PermissionError("verrouille")
@@ -457,4 +480,8 @@ def test_failed_write_keeps_the_old_file_and_no_temp(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         html_export.write_atomic(str(target), "nouveau")
     assert target.read_text(encoding="utf-8") == "ancien"
-    assert list(tmp_path.iterdir()) == [target]
+    assert sorted(tmp_path.iterdir()) == [target, user_tmp] and user_tmp.read_bytes() == b"a garder"
+    monkeypatch.undo()
+    html_export.write_atomic(str(target), "nouveau")
+    assert target.read_text(encoding="utf-8") == "nouveau"
+    assert sorted(tmp_path.iterdir()) == [target, user_tmp] and user_tmp.read_bytes() == b"a garder"
