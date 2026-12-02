@@ -481,9 +481,10 @@ def test_page_loads_nothing_external():
            "img-src data: blob:; connect-src blob:")
     assert f'<meta http-equiv="Content-Security-Policy" content="{csp}">' in page
     assert page.index("Content-Security-Policy") < page.index("<script")
-    for element_id in ("view", "toolbar", "types", "systems", "props", "error"):
+    for element_id in ("view", "measure", "toolbar", "types", "systems", "props", "error"):
         assert page.count(f'id="{element_id}"') == 1
     assert re.findall(r'data-view="(\w+)"', page) == ["fit", "front", "top", "right", "iso"]
+    assert re.findall(r'data-measure="(\w+)"', page) == ["distance", "angle"]
 
 
 def test_payload_has_no_local_path():

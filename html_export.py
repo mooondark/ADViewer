@@ -76,6 +76,11 @@ button { padding: 4px 12px; font: inherit; color: inherit; background: transpare
 button:hover, button:focus-visible { border-color: var(--accent); }
 #toolbar button { padding: 3px 6px; }
 #toolbar img { display: block; width: 24px; height: 24px; }
+#toolbar button[aria-pressed=true] { border-color: var(--accent); background: var(--border); }
+#measure { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#measure * { fill: none; stroke: var(--selection); stroke-width: 2px; }
+#measure .point { fill: var(--selection); }
+#measure text { fill: var(--ink); stroke: var(--background); stroke-width: 4px; paint-order: stroke; text-anchor: middle; font: bold 13px "Segoe UI", sans-serif; }
 aside { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; }
 #left { width: 260px; }
 #right { width: 320px; }
@@ -113,6 +118,7 @@ td { padding: 2px 4px; border-bottom: 1px solid var(--border); vertical-align: t
 <h1>$title</h1>
 <div id="stage">
 <div id="view"></div>
+<svg id="measure" aria-hidden="true"></svg>
 <div id="error" role="alert"></div>
 </div>
 <div id="toolbar">
@@ -121,6 +127,8 @@ td { padding: 2px 4px; border-bottom: 1px solid var(--border); vertical-align: t
 <button type="button" data-view="top" data-ui="html_page_top"></button>
 <button type="button" data-view="right" data-ui="html_page_right"></button>
 <button type="button" data-view="iso" data-ui="html_page_iso"></button>
+<button type="button" data-measure="distance" data-ui="html_page_distance" aria-pressed="false"></button>
+<button type="button" data-measure="angle" data-ui="html_page_angle" aria-pressed="false"></button>
 </div>
 </main>
 <div class="splitter" data-panel="right" role="separator" aria-orientation="vertical" tabindex="0"></div>

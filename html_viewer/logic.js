@@ -1,4 +1,4 @@
-// Regles sans DOM ni vtk.js : cases des systemes, masquage des cellules, sommets du clic.
+// Regles sans DOM ni vtk.js : cases des systemes, masquage des cellules, sommets du clic, mesures.
 
 // Comme Qt.ItemIsAutoTristate : un parent reflete ses enfants, y compris ceux retires de l'export (pruned).
 export function nodeState(node) {
@@ -80,6 +80,58 @@ export function vertexEnds(cells, representation) {
     }
   }
   return ends;
+}
+
+export function distance3(a, b) {
+  return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+}
+
+export function delta(a, b) {
+  return [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+}
+
+// screen : paires x, y en pixels CSS ; NaN (derriere la camera) n'est jamais retenu.
+export function nearestNode(screen, usable, x, y, radius) {
+  let best = -1;
+  let bestSquare = radius * radius;
+  for (let i = 0; i < usable.length; i++) {
+    if (!usable[i]) continue;
+    const square = (screen[2 * i] - x) ** 2 + (screen[2 * i + 1] - y) ** 2;
+    if (square <= bestSquare) {
+      best = i;
+      bestSquare = square;
+    }
+  }
+  return best;
+}
+
+// links : paires (noeud, index de cle) ; un noeud sert si un de ses proprietaires est visible.
+export function usableNodes(links, nodeCount, isVisibleKey) {
+  const out = new Uint8Array(nodeCount);
+  for (let i = 0; i < links.length; i += 2) {
+    if (!out[links[i]] && isVisibleKey(links[i + 1])) out[links[i]] = 1;
+  }
+  return out;
+}
+
+// matrix : matrice composite en lignes (camera.getCompositeProjectionMatrix) ; sortie en pixels CSS depuis le coin haut gauche.
+export function projectAll(points, matrix, width, height) {
+  const m = matrix;
+  const out = new Float32Array((points.length / 3) * 2);
+  for (let i = 0, j = 0; i < points.length; i += 3, j += 2) {
+    const x = points[i];
+    const y = points[i + 1];
+    const z = points[i + 2];
+    const w = m[12] * x + m[13] * y + m[14] * z + m[15];
+    out[j] = w > 0 ? ((m[0] * x + m[1] * y + m[2] * z + m[3]) / w + 1) * width / 2 : NaN;
+    out[j + 1] = w > 0 ? (1 - (m[4] * x + m[5] * y + m[6] * z + m[7]) / w) * height / 2 : NaN;
+  }
+  return out;
+}
+
+export function formatValue(value, format) {
+  const text = (value * format.factor).toFixed(format.decimals);
+  return `${Number(text) === 0 ? text.replace("-", "") : text} ${format.unit}`;   // pas de "-0.00"
 }
 
 // Premiere cellule dont la fin depasse le sommet ; ends.length si hors limites.

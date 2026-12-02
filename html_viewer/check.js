@@ -16,7 +16,7 @@ const BROWSERS = [
 ];
 const HOSTILE = "</script><img src=x onerror=window.hacked=1>";
 const MODES = ["profiles_hidden", "profiles_wire", "wireframe"];
-const TYPES = { Float32Array, Uint32Array, Int32Array, Uint8Array };
+const TYPES = { Float32Array, Float64Array, Uint32Array, Int32Array, Uint8Array };
 const OUT = path.join(os.tmpdir(), "adv-check");
 
 function gunzip(block) {
@@ -27,11 +27,25 @@ function unpack(block) {
   return new TYPES[block.type](new Uint8Array(gunzip(block)).buffer);   // copie alignee
 }
 
+function pack(array) {
+  return { type: array.constructor.name, b64: zlib.gzipSync(Buffer.from(array.buffer)).toString("base64") };
+}
+
 function readPage(file) {
   const page = fs.readFileSync(file, "utf8");
   const start = page.indexOf(">", page.indexOf('<script type="application/json" id="data">')) + 1;
   const payload = JSON.parse(page.slice(start, page.indexOf("</script>", start)));
   return { payload, data: JSON.parse(gunzip(payload.data).toString("utf8")) };
+}
+
+// Copie de la page avec d'autres donnees, "<" echappe comme render_html.
+function writeCopy(file, name, payload) {
+  const html = fs.readFileSync(file, "utf8");
+  const start = html.indexOf(">", html.indexOf('<script type="application/json" id="data">')) + 1;
+  const copy = path.join(OUT, name);
+  const json = JSON.stringify(payload).replaceAll("<", String.fromCharCode(92) + "u003c");
+  fs.writeFileSync(copy, html.slice(0, start) + json + html.slice(html.indexOf("</script>", start)));
+  return copy;
 }
 
 // Point a viser par element, sur sa cellule la plus proche de son centre : centre d'une face pleine,
@@ -90,6 +104,27 @@ async function checkLogic() {
   logic.setChecked(tree[0].children[0], true);
   assert.equal(logic.nodeState(tree[0]), "partial");
   assert.deepEqual([...logic.hiddenItems(tree)], []);
+
+  // mesures
+  assert.equal(logic.distance3([0, 0, 0], [3, 4, 0]), 5);
+  assert.deepEqual(logic.delta([1, 2, 3], [4, 6, 3]), [3, 4, 0]);
+  const screen = Float32Array.of(0, 0, 10, 0, 3, 4, NaN, NaN);
+  const all = Uint8Array.of(1, 1, 1, 1);
+  assert.equal(logic.nearestNode(screen, all, 9, 1, 12), 1);
+  assert.equal(logic.nearestNode(screen, all, 50, 50, 12), -1);
+  assert.equal(logic.nearestNode(screen, Uint8Array.of(1, 0, 1, 1), 9, 1, 12), 2);
+  // un noeud a deux proprietaires dont un seul visible reste utilisable
+  assert.deepEqual([...logic.usableNodes(Int32Array.of(0, 0, 1, 0, 1, 1, 2, 1), 3, (k) => k === 0)], [1, 1, 0]);
+  assert.equal(logic.formatValue(6.4, { unit: "m", factor: 1, decimals: 2 }), "6.40 m");
+  assert.equal(logic.formatValue(6.4, { unit: "mm", factor: 1000, decimals: 0 }), "6400 mm");
+  assert.equal(logic.formatValue(-0.001, { unit: "m", factor: 1, decimals: 2 }), "0.00 m");
+  // matrice en lignes comme getCompositeProjectionMatrix ; pixels CSS depuis le coin haut gauche
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  assert.deepEqual([...logic.projectAll(Float64Array.of(0.5, -0.5, 0, -1, 1, 0), identity, 200, 100)], [150, 75, 0, 0]);
+  const shifted = identity.map((v, i) => (i === 3 ? 1 : v));
+  assert.deepEqual([...logic.projectAll(Float64Array.of(0, 0, 0), shifted, 200, 100)], [200, 50]);
+  const behind = identity.map((v, i) => (i === 15 ? 0 : v));
+  assert.ok(logic.projectAll(Float64Array.of(0, 0, 0), behind, 200, 100).every(Number.isNaN));
 }
 
 async function launch() {
@@ -222,11 +257,11 @@ async function checkPage(browser, file) {
   assert.equal(await page.$eval("#error", (el) => el.textContent), "");
   await page.screenshot({ path: file.replace(/\.html$/, ".png") });
 
-  // boutons de vue : icone du viewer, libelle en infobulle et pour les lecteurs d'ecran
+  // boutons de vue et de mesure : icone du viewer, libelle en infobulle et pour les lecteurs d'ecran
   const buttons = await page.$$eval("#toolbar button", (list) => list.map((b) => [
-    b.dataset.view, b.querySelector("img")?.naturalWidth > 0, b.textContent, b.title, b.getAttribute("aria-label"),
+    b.dataset.view ?? b.dataset.measure, b.querySelector("img")?.naturalWidth > 0, b.textContent, b.title, b.getAttribute("aria-label"),
   ]));
-  assert.deepEqual(buttons, ["fit", "front", "top", "right", "iso"].map((name) => {
+  assert.deepEqual(buttons, ["fit", "front", "top", "right", "iso", "distance", "angle"].map((name) => {
     const label = payload.ui[`html_page_${name}`];
     return [name, true, "", label, label];
   }));
@@ -473,11 +508,7 @@ async function checkTree(browser, file) {
   const { payload, data } = readPage(file);
   data.systems[0].children[0].children.push({ label: "Sous-niveau", items: [], children: [], checked: true, pruned: [] });
   payload.data.b64 = zlib.gzipSync(JSON.stringify(data)).toString("base64");
-  const html = fs.readFileSync(file, "utf8");
-  const start = html.indexOf(">", html.indexOf('<script type="application/json" id="data">')) + 1;
-  const copy = path.join(OUT, "arbre.html");
-  const json = JSON.stringify(payload).replaceAll("<", String.fromCharCode(92) + "u003c");
-  fs.writeFileSync(copy, html.slice(0, start) + json + html.slice(html.indexOf("</script>", start)));
+  const copy = writeCopy(file, "arbre.html", payload);
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -518,6 +549,190 @@ async function checkTree(browser, file) {
   console.log("check OK : arbre des systemes");
 }
 
+// Outil Distance sur le modele d'essai : barres de (0, 3i, 3) a (4, 3i, 3), ouverture de (8.5, 0, 0.5) a (9.5, 0, 2).
+async function checkMeasure(browser, file) {
+  const { payload, data } = readPage(file);
+  const ui = payload.ui;
+  assert.deepEqual(payload.measure.length, { unit: "m", factor: 1, decimals: 2 });
+  // le bout (4, 0, 3) de la barre 0 est aussi rattache au surfacique : noeud commun
+  const points = unpack(payload.nodes.points);
+  const shared = [...Array(points.length / 3).keys()].find((i) => [4, 0, 3].every((v, k) => points[i * 3 + k] === v));
+  assert.notEqual(shared, undefined);
+  payload.nodes.links = pack(Int32Array.from([...unpack(payload.nodes.links), shared, payload.nodes.keys.indexOf("planars:0")]));
+  const copy = writeCopy(file, "mesure.html", payload);
+  const centers = targets(payload);
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("console", (msg) => msg.type() === "error" && errors.push(msg.text()));
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1.5 });
+  await page.goto(pathToFileURL(copy).href);
+  await page.evaluate(() => window.ADV.ready);
+  await page.click('[data-view="iso"]');
+  const view = await page.$eval("#view", (el) => el.getBoundingClientRect().toJSON());
+  const project = (p) => page.evaluate((q) => ADV.project(q), p);
+  const snap = (x, y) => page.evaluate((a, b) => ADV.snap(a, b), x, y);
+  const clickAt = ([x, y]) => page.mouse.click(view.left + x, view.top + y);
+  const clickNode = async (p) => clickAt(await project(p));
+  const measurement = () => page.evaluate(() => ADV.measurement());
+  const pressed = () => page.$$eval("[data-measure]", (list) => list.map((b) => b.getAttribute("aria-pressed")));
+  const rows = () => page.$$eval("#props tr", (list) => list.map((tr) => [...tr.cells].map((c) => c.textContent)));
+  const table = (...values) => values.map((v, k) => [ui[["html_page_distance", "html_page_delta_x", "html_page_delta_y", "html_page_delta_z"][k]], v]);
+  const drawn = () => page.$eval("#measure", (el) => ({
+    lines: el.querySelectorAll("line").length,
+    texts: [...el.querySelectorAll("text")].map((t) => t.textContent),
+    circles: [...el.querySelectorAll("circle")].map((c) => [Number(c.getAttribute("cx")), Number(c.getAttribute("cy"))]),
+    html: el.outerHTML,
+  }));
+  const near = (a, b, label) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) <= 1, `${label} : ${a} au lieu de ${b}`);
+  const title = () => page.$eval("#props h3", (el) => el.textContent);
+  assert.equal(await page.$eval("#measure", (el) => getComputedStyle(el).pointerEvents), "none");
+
+  // boutons a bascule, un seul actif, au clavier aussi
+  assert.deepEqual(await pressed(), ["false", "false"]);
+  await page.click('[data-measure="distance"]');
+  assert.deepEqual(await pressed(), ["true", "false"]);
+  await page.click('[data-measure="angle"]');
+  assert.deepEqual(await pressed(), ["false", "true"]);
+  await page.click('[data-measure="angle"]');
+  assert.deepEqual(await pressed(), ["false", "false"]);
+  assert.deepEqual(await measurement(), { mode: null, points: [] });
+  await page.focus('[data-measure="distance"]');
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await pressed(), ["true", "false"]);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await pressed(), ["false", "false"]);
+
+  // element selectionne avant l'outil
+  await clickAt(await project(centers.get("lines:0")));
+  await page.waitForFunction(() => ADV.selected() === "lines:0", { timeout: 3000 });
+
+  // accrochage a 12 px
+  const p0 = await project([0, 0, 3]);
+  assert.deepEqual(await snap(p0[0] - 8, p0[1]), [0, 0, 3]);
+  assert.equal(await snap(p0[0] - 30, p0[1]), null);
+
+  // survol puis distance par vrais clics
+  await page.click('[data-measure="distance"]');
+  assert.equal(await title(), ui.html_page_distance);
+  assert.equal(await page.$eval("#props p", (el) => el.textContent), ui.html_page_measure_hint);
+  await page.mouse.move(view.left + p0[0] + 5, view.top + p0[1]);
+  near((await drawn()).circles[0], p0, "survol");
+  await clickNode([0, 0, 3]);
+  assert.equal(await page.$eval("#props p", (el) => el.textContent), ui.html_page_measure_hint);
+  await clickNode([4, 0, 3]);
+  assert.deepEqual(await rows(), table("4.00 m", "4.00 m", "0.00 m", "0.00 m"));
+  assert.deepEqual(await measurement(), { mode: "distance", points: [[0, 0, 3], [4, 0, 3]] });
+  let svg = await drawn();
+  assert.equal(svg.lines, 1);
+  assert.deepEqual(svg.texts, ["4.00 m"]);
+
+  // la cotation suit une orbite et le redimensionnement des volets
+  const cx = view.left + view.width / 2;
+  const cy = view.top + view.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 80, cy + 30, { steps: 4 });
+  await page.mouse.up();
+  assert.equal((await measurement()).points.length, 2, "glisser ne pose pas de point");
+  near((await drawn()).circles[0], await project([0, 0, 3]), "apres orbite");
+  const width = await page.$eval("#view canvas", (el) => el.width);
+  await page.$eval("#left", (el) => { el.style.width = "400px"; });
+  await page.waitForFunction((w) => document.querySelector("#view canvas").width !== w, { timeout: 3000 }, width);
+  near((await drawn()).circles[0], await project([0, 0, 3]), "apres redimensionnement");
+  await page.$eval("#left", (el) => { el.style.width = ""; });
+  await page.waitForFunction((w) => document.querySelector("#view canvas").width === w, { timeout: 3000 }, width);
+  await page.click('[data-view="iso"]');
+
+  // un clic apres une mesure terminee en commence une nouvelle
+  await clickNode([0, 0, 3]);
+  assert.equal((await measurement()).points.length, 1);
+  assert.equal((await drawn()).lines, 0);
+  await clickNode([4, 6, 3]);
+  assert.deepEqual(await rows(), table("7.21 m", "4.00 m", "6.00 m", "0.00 m"));
+
+  // clic sans noeud a portee : ignore, et pas de selection pendant l'outil
+  const before = await measurement();
+  await clickAt(await project(centers.get("lines:1")));
+  await new Promise((done) => setTimeout(done, 300));
+  assert.deepEqual(await measurement(), before);
+  assert.equal(await page.evaluate(() => ADV.selected()), "lines:0");
+
+  // Echap efface la mesure et rend le volet d'avant
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await measurement(), { mode: null, points: [] });
+  assert.equal(await page.$eval("#measure", (el) => el.childElementCount), 0);
+  assert.deepEqual(await pressed(), ["false", "false"]);
+  assert.equal(await title(), data.props["lines:0"].title);
+
+  // largeur de l'ouverture du surfacique
+  await page.click('[data-measure="distance"]');
+  await clickNode([8.5, 0, 0.5]);
+  await clickNode([9.5, 0, 0.5]);
+  assert.deepEqual(await rows(), table("1.00 m", "1.00 m", "0.00 m", "0.00 m"));
+
+  // meme noeud deux fois
+  await clickNode([4, 0, 3]);
+  await clickNode([4, 0, 3]);
+  assert.deepEqual(await rows(), table("0.00 m", "0.00 m", "0.00 m", "0.00 m"));
+  svg = await drawn();
+  assert.deepEqual(svg.texts, ["0.00 m"]);
+  assert.ok(!svg.html.includes("NaN") && !(await page.$eval("#props", (el) => el.textContent)).includes("NaN"));
+
+  // types et systemes masques : leurs noeuds ne s'accrochent plus
+  const snapAt = async (p) => snap(...(await project(p)));
+  await page.evaluate(() => ADV.setTypeVisible("lines", false));
+  assert.equal(await snapAt([0, 0, 3]), null);
+  assert.deepEqual(await snapAt([4, 0, 3]), [4, 0, 3], "noeud commun au surfacique visible");
+  await page.evaluate(() => ADV.setTypeVisible("planars", false));
+  assert.equal(await snapAt([4, 0, 3]), null);
+  await page.evaluate(() => ADV.setTypeVisible("lines", true));
+  await page.evaluate(() => ADV.setTypeVisible("planars", true));
+  await page.evaluate(() => ADV.setSystemChecked([0, 0], false));   // Niveau 1 : lines:0, lines:1 (aussi ailleurs)
+  assert.equal(await snapAt([0, 0, 3]), null);
+  assert.deepEqual(await snapAt([0, 3, 3]), [0, 3, 3]);
+  await page.evaluate(() => ADV.setSystemChecked([0, 0], true));
+  assert.deepEqual(await snapAt([0, 0, 3]), [0, 0, 3]);
+  assert.equal(await title(), ui.html_page_distance, "le volet garde la mesure");
+
+  await page.screenshot({ path: path.join(OUT, "mesure.png") });
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("check OK : mesure de distance");
+}
+
+// Accrochage sur 60 000 noeuds : une projection composite par appel, moins de 15 ms en moyenne.
+async function checkSnapSpeed(browser, file) {
+  const { payload } = readPage(file);
+  const count = 60000;
+  const size = [12, 8, 3];
+  payload.nodes = {
+    points: pack(Float64Array.from({ length: count * 3 }, (_, i) => Math.random() * size[i % 3])),
+    links: pack(Int32Array.from({ length: count * 2 }, (_, i) => (i % 2 ? 0 : i / 2))),
+    keys: ["lines:0"],
+  };
+  const copy = writeCopy(file, "accrochage.html", payload);
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1.5 });
+  await page.goto(pathToFileURL(copy).href);
+  await page.evaluate(() => window.ADV.ready);
+  const { ms, found } = await page.evaluate(() => {
+    const r = document.getElementById("view").getBoundingClientRect();
+    let hits = 0;
+    const start = performance.now();
+    for (let i = 0; i < 100; i++) if (ADV.snap(Math.random() * r.width, Math.random() * r.height)) hits++;
+    return { ms: (performance.now() - start) / 100, found: hits };
+  });
+  assert.ok(found > 0, "aucun noeud accroche");
+  assert.ok(ms < 15, `accrochage : ${ms.toFixed(2)} ms`);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(`check OK : accrochage ${ms.toFixed(2)} ms sur ${count} noeuds`);
+}
+
 async function main() {
   await checkLogic();
   const files = process.argv[2] ? [process.argv[2]] : MODES.map(makeFixture);
@@ -527,6 +742,8 @@ async function main() {
     await checkCorrupted(browser, files[0]);
     await checkTree(browser, files[0]);
     for (const parallel of [true, false]) await checkCamera(browser, files[0], parallel);
+    await checkMeasure(browser, files[0]);
+    await checkSnapSpeed(browser, files[0]);
   } finally {
     await browser.close();
   }

@@ -5,10 +5,13 @@ import vtkActor from "@kitware/vtk.js/Rendering/Core/Actor";
 import vtkMapper from "@kitware/vtk.js/Rendering/Core/Mapper";
 import vtkPolyData from "@kitware/vtk.js/Common/DataModel/PolyData";
 import vtkDataArray from "@kitware/vtk.js/Common/Core/DataArray";
-import { cellOfVertex, hiddenItems, keepCells, nodeState, setChecked, takeTuples, vertexEnds, visibleCells } from "./logic.js";
+import {
+  cellOfVertex, delta, distance3, formatValue, hiddenItems, keepCells, nearestNode, nodeState, projectAll, setChecked, takeTuples,
+  usableNodes, vertexEnds, visibleCells,
+} from "./logic.js";
 
 const ROLES = ["lines", "planars", "load_areas", "support_punctual", "support_linear", "support_planar"];
-const TYPES = { Float32Array, Uint32Array, Int32Array, Uint8Array };
+const TYPES = { Float32Array, Float64Array, Uint32Array, Int32Array, Uint8Array };
 const VIEWS = {
   front: [[0, -1, 0], [0, 0, 1]],
   top: [[0, 0, 1], [0, 1, 0]],
@@ -27,10 +30,14 @@ const DOUBLE_CLICK_PIXELS = 6;
 const PANEL_MIN = 160;   // pixels CSS
 const VIEW_MIN = 200;
 const KEY_STEP = 20;
+const SNAP_RADIUS = 12;   // pixels CSS
+const MEASURE_POINTS = { distance: 2, angle: 3 };
+const SVG = "http://www.w3.org/2000/svg";
 // Si les donnees de la page sont illisibles, ses textes le sont aussi.
 const FALLBACK_ERROR = "Impossible d'afficher le modèle. / Unable to display the model.";
 
 const view = document.getElementById("view");
+const measureLayer = document.getElementById("measure");
 const entries = [];
 const hiddenRoles = new Set();
 const roleBoxes = new Map();
@@ -40,6 +47,10 @@ let props = {};
 let selectedKey = null;
 let pickCount = 0;
 let grw, renderer, renderWindow, apiWindow, selector;
+let modelNodes, usable;
+let measureMode = null;
+let measurePoints = [];   // index de noeuds
+let hover = -1;
 
 function make(tag, text) {
   const el = document.createElement(tag);
@@ -108,11 +119,94 @@ function highlight() {
 
 function render() {
   renderWindow.render();
+  drawMeasure();
+}
+
+function nodeAt(index) {
+  return Array.from(modelNodes.points.subarray(3 * index, 3 * index + 3));
+}
+
+// Noeud utilisable le plus proche du point (pixels CSS de #view), ou -1 ; une seule matrice pour tous les noeuds.
+function snapIndex(x, y) {
+  const [width, height] = apiWindow.getSize();
+  const ratio = window.devicePixelRatio;
+  const matrix = renderer.getActiveCamera().getCompositeProjectionMatrix(width / height, -1, 1);
+  return nearestNode(projectAll(modelNodes.points, matrix, width / ratio, height / ratio), usable, x, y, SNAP_RADIUS);
+}
+
+function svgNode(tag, attributes, text) {
+  const el = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
+  if (text !== undefined) el.textContent = text;
+  measureLayer.append(el);
+}
+
+// Cotation redessinee apres chaque rendu : elle suit la camera et la taille de la vue.
+function drawMeasure() {
+  measureLayer.replaceChildren();
+  if (!measureMode) return;
+  const screen = measurePoints.map((i) => project(nodeAt(i)));
+  if (measureMode === "distance" && screen.length === 2) {
+    const [[x1, y1], [x2, y2]] = screen;
+    svgNode("line", { x1, y1, x2, y2 });
+    const value = formatValue(distance3(...measurePoints.map(nodeAt)), payload.measure.length);
+    svgNode("text", { x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 8 }, value);
+  }
+  for (const [cx, cy] of screen) svgNode("circle", { cx, cy, r: 4, class: "point" });
+  if (hover >= 0) {
+    const [cx, cy] = project(nodeAt(hover));
+    svgNode("circle", { cx, cy, r: 8 });
+  }
+}
+
+function showMeasure(panel) {
+  panel.append(make("h3", ui[`html_page_${measureMode}`]));
+  const points = measurePoints.map(nodeAt);
+  if (points.length < MEASURE_POINTS[measureMode]) {
+    panel.append(make("p", ui.html_page_measure_hint));
+    return;
+  }
+  if (measureMode !== "distance") return;
+  const length = (value) => formatValue(value, payload.measure.length);
+  const rows = [[ui.html_page_distance, length(distance3(...points))]];
+  delta(...points).forEach((d, k) => rows.push([ui[`html_page_delta_${"xyz"[k]}`], length(d)]));
+  const table = make("table");
+  for (const [label, value] of rows) {
+    const row = table.insertRow();
+    row.insertCell().textContent = label;
+    row.insertCell().textContent = value;
+  }
+  panel.append(table);
+}
+
+// Un seul outil a la fois ; changer d'outil ou le quitter efface la mesure.
+function setMeasure(mode) {
+  measureMode = mode;
+  measurePoints = [];
+  hover = -1;
+  pickCount++;   // un pointage en cours ne selectionne plus
+  for (const button of document.querySelectorAll("[data-measure]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.measure === mode));
+  }
+  showProps();
+  drawMeasure();
+}
+
+function addMeasurePoint(index) {
+  if (index < 0) return;   // aucun noeud a portee
+  if (measurePoints.length === MEASURE_POINTS[measureMode]) measurePoints = [];
+  measurePoints.push(index);
+  showProps();
+  drawMeasure();
 }
 
 function showProps() {
   const panel = document.getElementById("props");
   panel.replaceChildren();
+  if (measureMode) {
+    showMeasure(panel);
+    return;
+  }
   const sheet = selectedKey && props[selectedKey];
   if (!sheet) {
     panel.append(make("p", ui.html_page_no_selection));
@@ -161,6 +255,9 @@ function applyVisibility() {
   }
   // Au-dela de 2^24 sommets, vtk.js ajoute la passe des 8 bits hauts.
   selector.setMaximumCellId(vertices - 1);
+  const visibleKeys = modelNodes.keys.map((key) => !hidden.has(key) && !hiddenRoles.has(roleOf(key)));
+  usable = usableNodes(modelNodes.links, modelNodes.points.length / 3, (k) => visibleKeys[k]);
+  hover = -1;
   if (selectedKey && (hidden.has(selectedKey) || hiddenRoles.has(roleOf(selectedKey)))) selectedKey = null;
   select(selectedKey);
 }
@@ -480,7 +577,10 @@ function listenSplitters() {
       resize(panel.offsetWidth + sign * step);
     });
   }
-  new ResizeObserver(() => grw.resize()).observe(view);
+  new ResizeObserver(() => {
+    grw.resize();   // rend sans passer par render()
+    drawMeasure();
+  }).observe(view);
 }
 
 function listenClicks() {
@@ -492,9 +592,32 @@ function listenClicks() {
     if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) >= CLICK_MOVE) return;
     down = null;
     const rect = view.getBoundingClientRect();
+    if (measureMode) {
+      addMeasurePoint(snapIndex(event.clientX - rect.left, event.clientY - rect.top));
+      return;
+    }
     const count = ++pickCount;
     const key = await pick(event.clientX - rect.left, event.clientY - rect.top);
     if (count === pickCount) select(key);   // un clic plus recent l'emporte
+  });
+}
+
+// Outils de mesure : survol du noeud accrochable, Echap pour quitter.
+function listenMeasure() {
+  view.addEventListener("pointermove", (event) => {
+    if (!measureMode || event.buttons) return;   // pas pendant la navigation
+    const rect = view.getBoundingClientRect();
+    const index = snapIndex(event.clientX - rect.left, event.clientY - rect.top);
+    if (index === hover) return;
+    hover = index;
+    drawMeasure();
+  });
+  view.addEventListener("pointerleave", () => {
+    hover = -1;
+    drawMeasure();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && measureMode) setMeasure(null);
   });
 }
 
@@ -504,9 +627,16 @@ async function init() {
   document.querySelectorAll("[data-ui]").forEach((el) => {
     el.textContent = ui[el.dataset.ui] ?? "";
   });
+  const style = document.documentElement.style;
   for (const name of ["panel", "fg", "dim", "accent", "border"]) {
-    if (payload.colors[name]) document.documentElement.style.setProperty(`--${name}`, payload.colors[name]);
+    if (payload.colors[name]) style.setProperty(`--${name}`, payload.colors[name]);
   }
+  // Cotation : couleur de selection, texte contraste sur le fond de la vue.
+  const rgb = (color) => `rgb(${color.map((c) => Math.round(c * 255))})`;
+  const background = payload.colors.background;
+  style.setProperty("--selection", rgb(payload.colors.selection));
+  style.setProperty("--background", rgb(background));
+  style.setProperty("--ink", 0.299 * background[0] + 0.587 * background[1] + 0.114 * background[2] > 0.5 ? "#000" : "#fff");
   const probe = document.createElement("canvas");
   if (!(probe.getContext("webgl2") || probe.getContext("webgl"))) throw new Error("WebGL indisponible");
   const data = JSON.parse(new TextDecoder().decode(await gunzip(payload.data.b64)));
@@ -517,6 +647,7 @@ async function init() {
     for (const key of ["points", "verts", "lines", "polys", "element_index", "colors", "normals"]) mesh[key] = await unpack(a[key]);
     return mesh;
   }));
+  modelNodes = { ...payload.nodes, points: await unpack(payload.nodes.points), links: await unpack(payload.nodes.links) };
 
   grw = vtkGenericRenderWindow.newInstance({ background: payload.colors.background });
   grw.setContainer(view);
@@ -548,9 +679,10 @@ async function init() {
   else renderer.resetCameraClippingRange();
 
   buildPanels();
-  for (const button of document.querySelectorAll("[data-view]")) {
-    button.addEventListener("click", () => setView(button.dataset.view));
-    const icon = payload.icons[button.dataset.view];
+  for (const button of document.querySelectorAll("[data-view], [data-measure]")) {
+    const { view: name, measure } = button.dataset;
+    button.addEventListener("click", () => (name ? setView(name) : setMeasure(measureMode === measure ? null : measure)));
+    const icon = payload.icons[name ?? measure];
     if (!icon) continue;   // sans icone, le libelle reste
     const image = make("img");
     image.src = icon;
@@ -560,6 +692,7 @@ async function init() {
     button.replaceChildren(image);
   }
   listenClicks();
+  listenMeasure();
   listenNavigation();
   listenSplitters();
   applyVisibility();
@@ -582,6 +715,12 @@ window.ADV = {
   },
   setTypeVisible,
   setSystemChecked,
+  setMeasure,
+  snap: (x, y) => {
+    const index = snapIndex(x, y);
+    return index < 0 ? null : nodeAt(index);
+  },
+  measurement: () => ({ mode: measureMode, points: measurePoints.map(nodeAt) }),
   counts: () => entries.map((e) => ({
     name: e.a.name,
     cells: e.pd.getNumberOfCells(),
