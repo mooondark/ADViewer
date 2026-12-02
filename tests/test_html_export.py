@@ -53,6 +53,9 @@ def _viewer(mode="wire_hidden"):
     w._filtered_line_indexes = lambda: [0, 1]
     w.renderer = vtk.vtkRenderer()
     w.selection_color = (1.0, 0.0, 0.0)
+    w._model_data = {"lines": BARS, "planars": WALLS, "load_areas": [], "punctual_supports": [],
+                     "linear_supports": [], "planar_supports": []}
+    w._clip = _Clip()
     return w
 
 
@@ -421,6 +424,38 @@ def test_packed_arrays_round_trip():
             assert decoded.dtype == value.dtype
             assert np.array_equal(decoded, value.ravel())
     assert types == {"Float32Array", "Uint32Array", "Int32Array", "Uint8Array"}
+
+
+def test_float64_arrays_round_trip():
+    values = np.array([[0.1, 1e-9, 12345.678901234567]], dtype=np.float64)
+    packed = html_export._pack(values)
+    assert packed["type"] == "Float64Array"
+    assert np.array_equal(np.frombuffer(_unpack(packed), dtype=np.float64), values.ravel())
+
+
+def test_payload_nodes_are_limited_to_present_items():
+    scene, payload = _payload(selection={("lines", 0), ("lines", 2)})
+    nodes = payload["nodes"]
+    present = {"%s:%d" % p for p in html_export.present_items(scene)}
+    assert set(nodes["keys"]) <= present == {"lines:0", "lines:2"}
+    points = np.frombuffer(_unpack(nodes["points"]), dtype=np.float64).reshape(-1, 3)
+    links = np.frombuffer(_unpack(nodes["links"]), dtype=np.int32).reshape(-1, 2)
+    assert nodes["points"]["type"] == "Float64Array" and nodes["links"]["type"] == "Int32Array"
+    assert len(points) == 4 and len(links) == 4
+    assert links[:, 0].max() < len(points) and links[:, 1].max() < len(nodes["keys"])
+
+
+def test_payload_measure_follows_the_viewer_units():
+    import display_units
+    try:
+        display_units.set_unit("length", "mm")
+        display_units.set_decimals("angle", 1)
+        measure = _payload()[1]["measure"]
+    finally:
+        display_units.reset()
+    assert measure["length"] == {"unit": "mm", "factor": 1000.0, "decimals": 2}
+    assert measure["angle"]["decimals"] == 1
+    assert measure["angle"]["unit"] == "°" and measure["angle"]["factor"] == pytest.approx(180 / np.pi)
 
 
 def test_page_escapes_hostile_names():

@@ -18,6 +18,7 @@ import numpy as np
 import vtk
 from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
 
+import display_units
 from element_properties import property_sheet
 from viewer_widget import VTKViewerWidget
 
@@ -47,6 +48,7 @@ _PROPS_KEYS = {
 }
 _ARRAY_TYPES = {
     np.dtype(np.float32): "Float32Array",
+    np.dtype(np.float64): "Float64Array",
     np.dtype(np.uint32): "Uint32Array",
     np.dtype(np.int32): "Int32Array",
     np.dtype(np.uint8): "Uint8Array",
@@ -420,6 +422,10 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
         ),
     }
     camera = viewer.renderer.GetActiveCamera()
+    measure = {}
+    for kind in ("length", "angle"):
+        unit, decimals = display_units.state_for(kind)
+        measure[kind] = {"unit": display_units.label(unit), "factor": display_units.scale(kind), "decimals": decimals}
     return {
         "title": title,
         "icons": icons or {},
@@ -439,6 +445,8 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
             "fit": fit,
         },
         "actors": [{key: _pack(value) for key, value in entry.items()} for entry in scene],
+        "nodes": {key: _pack(value) for key, value in collect_nodes(viewer, present).items()},
+        "measure": measure,
         "data": {"b64": _pack_bytes(json.dumps(data, ensure_ascii=False).encode("utf-8"))},
     }
 

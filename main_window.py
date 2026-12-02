@@ -2872,6 +2872,40 @@ class MainWindow(QMainWindow):
             'SDIyLjI2CgkJQzIxLjcxNCwzMTUsMjEuMjcsMzE0LjU1NiwyMS4yNywzMTQuMDF6'
             'Ii8+CjwvZz4KPC9zdmc+'
         ),
+        "measure_distance": (
+            'PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz48IS0tIFVwbG9hZGVk'
+            'IHRvOiBTVkcgUmVwbywgd3d3LnN2Z3JlcG8uY29tLCBHZW5lcmF0b3I6IFNWRyBSZXBv'
+            'IE1peGVyIFRvb2xzIC0tPgo8c3ZnIHdpZHRoPSI4MDBweCIgaGVpZ2h0PSI4MDBweCIg'
+            'dmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53'
+            'My5vcmcvMjAwMC9zdmciPgo8cGF0aCBkPSJNMTUgNUgxOE0yMSA1SDE4TTE4IDVWMk0x'
+            'OCA1VjgiIHN0cm9rZT0iIzAwMDAwMCIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1s'
+            'aW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8cGF0aCBkPSJN'
+            'MTEgN1YyLjZDMTEgMi4yNjg2MyAxMC43MzE0IDIgMTAuNCAySDMuNkMzLjI2ODYzIDIg'
+            'MyAyLjI2ODYzIDMgMi42VjIxLjRDMyAyMS43MzE0IDMuMjY4NjMgMjIgMy42IDIySDEw'
+            'LjRDMTAuNzMxNCAyMiAxMSAyMS43MzE0IDExIDIxLjRWMTdNMTEgN0g4TTExIDdWMTJN'
+            'MTEgMTJIOE0xMSAxMlYxN00xMSAxN0g4IiBzdHJva2U9IiMwMDAwMDAiIHN0cm9rZS13'
+            'aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0i'
+            'cm91bmQiLz4KPC9zdmc+'
+        ),
+        "measure_angle": (
+            'PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iaXNvLTg4NTktMSI/Pg0KPCEtLSBV'
+            'cGxvYWRlZCB0bzogU1ZHIFJlcG8sIHd3dy5zdmdyZXBvLmNvbSwgR2VuZXJhdG9yOiBT'
+            'VkcgUmVwbyBNaXhlciBUb29scyAtLT4NCjxzdmcgZmlsbD0iIzAwMDAwMCIgaGVpZ2h0'
+            'PSI4MDBweCIgd2lkdGg9IjgwMHB4IiB2ZXJzaW9uPSIxLjEiIGlkPSJMYXllcl8xIiB4'
+            'bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRw'
+            'Oi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiANCgkgdmlld0JveD0iMCAwIDUxMiA1MTIi'
+            'IHhtbDpzcGFjZT0icHJlc2VydmUiPg0KPGc+DQoJPGc+DQoJCTxwYXRoIGQ9Ik00OTUu'
+            'MzA0LDQyNS43MzhIMjU1LjQxN2MtMy41NzYtNTIuMDMxLTIzLjgyOC0xMDAuODQyLTU4'
+            'LjE4NS0xNDAuMjNMNDAxLjM3MSw4MS4zN2M2LjUyLTYuNTIsNi41Mi0xNy4wOTEsMC0y'
+            'My42MTENCgkJCWMtNi41MTktNi41Mi0xNy4wOTEtNi41Mi0yMy42MTEsMEw0Ljg5LDQz'
+            'MC42MjljLTMuMjgyLDMuMjgyLTQuOTg0LDcuNzAyLTQuODg2LDEyLjE3MmMwLjAxOCww'
+            'LjgxMywwLjA5NSwxLjYyNywwLjIzMywyLjQzNg0KCQkJYzAuMjA3LDEuMjE0LDAuNTUs'
+            'Mi40MTYsMS4wMzQsMy41ODZjMi41ODQsNi4yMzksOC42NzIsMTAuMzA3LDE1LjQyNSwx'
+            'MC4zMDdoMjIyLjYwOWgyNTZjOS4yMiwwLDE2LjY5Ni03LjQ3NSwxNi42OTYtMTYuNjk2'
+            'DQoJCQlTNTA0LjUyNSw0MjUuNzM4LDQ5NS4zMDQsNDI1LjczOHogTTU3LjAwMiw0MjUu'
+            'NzM4bDExNi41NjItMTE2LjU2MWMyOC4xMzYsMzIuOTg4LDQ0LjkyNyw3My40NDYsNDgu'
+            'MzgsMTE2LjU2MUg1Ny4wMDJ6Ii8+DQoJPC9nPg0KPC9nPg0KPC9zdmc+'
+        ),
         "settings_api_url": (
             'PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz48IS0tIFVwbG9h'
             'ZGVkIHRvOiBTVkcgUmVwbywgd3d3LnN2Z3JlcG8uY29tLCBHZW5lcmF0b3I6IFNW'
@@ -2924,6 +2958,7 @@ class MainWindow(QMainWindow):
             is_dark = getattr(self, 'theme_name', DEFAULT_THEME) == 'dark'
             if is_dark:
                 raw_svg = raw_svg.replace(b'stroke="#000000"', b'stroke="#ffffff"')
+                raw_svg = raw_svg.replace(b'fill="#000000"', b'fill="#ffffff"')
             pm = QPixmap()
             pm.loadFromData(raw_svg)
             if pm.isNull():
@@ -2988,7 +3023,8 @@ class MainWindow(QMainWindow):
 
     # Boutons de vue de la page exportee : (nom dans la page, icone du viewer)
     _HTML_VIEW_ICONS = (("fit", "zoom_etendu"), ("front", "front_back"), ("top", "top_bottom"),
-                        ("right", "left_right"), ("iso", "iso"))
+                        ("right", "left_right"), ("iso", "iso"),
+                        ("distance", "measure_distance"), ("angle", "measure_angle"))
 
     def _html_view_icons(self) -> dict:
         """Icones des boutons de vue en data URL PNG, dans le theme courant."""
