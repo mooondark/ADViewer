@@ -419,7 +419,9 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
                   system_label, unchecked_systems=frozenset(), icons: dict | None = None) -> dict:
     """Donnees de la page ; proprietes et systemes limites aux elements presents dans la scene."""
     present = present_items(scene)
+    nodes = collect_nodes(viewer, present)
     data = {
+        "nodeKeys": nodes.pop("keys"),   # compressees avec les proprietes, qui portent les memes cles
         "props": {
             _key(role, index): property_sheet(role, model_data[_PROPS_KEYS[role]][index])
             for role, index in sorted(present)
@@ -453,7 +455,7 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
             "fit": fit,
         },
         "actors": [{key: _pack(value) for key, value in entry.items()} for entry in scene],
-        "nodes": {key: _pack(value) for key, value in collect_nodes(viewer, present).items()},
+        "nodes": {key: _pack(value) for key, value in nodes.items()},
         "measure": measure,
         "data": {"b64": _pack_bytes(json.dumps(data, ensure_ascii=False).encode("utf-8"))},
     }

@@ -108,11 +108,17 @@ async function checkLogic() {
   // mesures
   assert.equal(logic.distance3([0, 0, 0], [3, 4, 0]), 5);
   assert.deepEqual(logic.delta([1, 2, 3], [4, 6, 3]), [3, 4, 0]);
-  const screen = Float32Array.of(0, 0, 10, 0, 3, 4, NaN, NaN);
+  const screen = Float32Array.of(0, 0, 0, 10, 0, 0, 3, 4, 0, NaN, NaN, NaN);
   const all = Uint8Array.of(1, 1, 1, 1);
   assert.equal(logic.nearestNode(screen, all, 9, 1, 12), 1);
   assert.equal(logic.nearestNode(screen, all, 50, 50, 12), -1);
   assert.equal(logic.nearestNode(screen, Uint8Array.of(1, 0, 1, 1), 9, 1, 12), 2);
+  // a 1 px pres, le plus proche de la camera l'emporte, dans les deux ordres ; au-dela, le plus proche a l'ecran
+  const three = Uint8Array.of(1, 1, 1);
+  assert.equal(logic.nearestNode(Float32Array.of(5, 5, 0.5, 5, 5, -0.2, 5.5, 5, 0.9), three, 5, 5, 12), 1);
+  assert.equal(logic.nearestNode(Float32Array.of(5, 5, -0.2, 5, 5, 0.5, 5.5, 5, 0.9), three, 5, 5, 12), 0);
+  assert.equal(logic.nearestNode(Float32Array.of(5, 5.8, -0.9, 5, 5, 0.5, 9, 5, -1), three, 5, 5, 12), 0);
+  assert.equal(logic.nearestNode(Float32Array.of(5, 5, 0.5, 8, 5, -0.9), Uint8Array.of(1, 1), 5, 5, 12), 0);
   // un noeud a deux proprietaires dont un seul visible reste utilisable
   assert.deepEqual([...logic.usableNodes(Int32Array.of(0, 0, 1, 0, 1, 1, 2, 1), 3, (k) => k === 0)], [1, 1, 0]);
   assert.equal(logic.formatValue(6.4, { unit: "m", factor: 1, decimals: 2 }), "6.40 m");
@@ -120,11 +126,19 @@ async function checkLogic() {
   assert.equal(logic.formatValue(-0.001, { unit: "m", factor: 1, decimals: 2 }), "0.00 m");
   // matrice en lignes comme getCompositeProjectionMatrix ; pixels CSS depuis le coin haut gauche
   const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  assert.deepEqual([...logic.projectAll(Float64Array.of(0.5, -0.5, 0, -1, 1, 0), identity, 200, 100)], [150, 75, 0, 0]);
+  assert.deepEqual([...logic.projectAll(Float64Array.of(0.5, -0.5, 0.25, -1, 1, 0), identity, 200, 100)], [150, 75, 0.25, 0, 0, 0]);
   const shifted = identity.map((v, i) => (i === 3 ? 1 : v));
-  assert.deepEqual([...logic.projectAll(Float64Array.of(0, 0, 0), shifted, 200, 100)], [200, 50]);
+  assert.deepEqual([...logic.projectAll(Float64Array.of(0, 0, 0), shifted, 200, 100)], [200, 50, 0]);
   const behind = identity.map((v, i) => (i === 15 ? 0 : v));
   assert.ok(logic.projectAll(Float64Array.of(0, 0, 0), behind, 200, 100).every(Number.isNaN));
+  // profondeur z / w, pas w
+  const halved = identity.map((v, i) => (i === 15 ? 2 : v));
+  assert.deepEqual([...logic.projectAll(Float64Array.of(0, 0, 0.5), halved, 200, 100)], [100, 50, 0.25]);
+  // tampon reutilise : entierement reecrit, rien ne reste d'un appel precedent
+  const buffer = new Float32Array(6);
+  assert.equal(logic.projectAll(Float64Array.of(0.5, -0.5, 0.25, -1, 1, 0), identity, 200, 100, buffer), buffer);
+  logic.projectAll(Float64Array.of(0, 0, 0, 0, 0, 0), behind, 200, 100, buffer);
+  assert.ok(buffer.every(Number.isNaN));
   assert.equal(logic.angleAt([1, 0, 0], [0, 0, 0], [0, 1, 0]), Math.PI / 2);
   assert.equal(logic.angleAt([1, 0, 0], [0, 0, 0], [-1, 0, 0]), Math.PI);
   assert.equal(logic.angleAt([1, 0, 0], [0, 0, 0], [2, 0, 0]), 0);
@@ -565,7 +579,8 @@ async function checkMeasure(browser, file) {
   const points = unpack(payload.nodes.points);
   const shared = [...Array(points.length / 3).keys()].find((i) => [4, 0, 3].every((v, k) => points[i * 3 + k] === v));
   assert.notEqual(shared, undefined);
-  payload.nodes.links = pack(Int32Array.from([...unpack(payload.nodes.links), shared, payload.nodes.keys.indexOf("planars:0")]));
+  assert.deepEqual(Object.keys(payload.nodes).sort(), ["links", "points"], "cles des noeuds compressees dans data");
+  payload.nodes.links = pack(Int32Array.from([...unpack(payload.nodes.links), shared, data.nodeKeys.indexOf("planars:0")]));
   const copy = writeCopy(file, "mesure.html", payload);
   const centers = targets(payload);
   const page = await browser.newPage();
@@ -784,16 +799,102 @@ async function checkMeasure(browser, file) {
   console.log("check OK : mesures de distance et d'angle");
 }
 
+// Mesure et camera : vue de face parallele, survol apres la molette, point passe derriere la camera.
+async function checkMeasureCamera(browser, file) {
+  const { payload } = readPage(file);
+  const errors = [];
+  const open = async (name, parallel) => {
+    payload.camera.parallel = parallel;
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1.5 });
+    await page.goto(pathToFileURL(writeCopy(file, name, payload)).href);
+    await page.evaluate(() => window.ADV.ready);
+    return [page, await page.$eval("#view", (el) => el.getBoundingClientRect().toJSON())];
+  };
+  const near = (a, b, label) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) <= 1, `${label} : ${a} au lieu de ${b}`);
+  const drawn = (page) => page.$eval("#measure", (el) => {
+    const at = (c) => [Number(c.getAttribute("cx")), Number(c.getAttribute("cy"))];
+    return {
+      lines: el.querySelectorAll("line").length, texts: el.querySelectorAll("text").length,
+      points: [...el.querySelectorAll("circle.point")].map(at), hover: [...el.querySelectorAll("circle:not(.point)")].map(at),
+      html: el.outerHTML,
+    };
+  });
+
+  // vue de face, projection parallele : les barres (0, 3i, 3)-(4, 3i, 3) se superposent, le cadre avant (y = 0) s'accroche
+  let [page, view] = await open("face.html", true);
+  await page.click('[data-view="front"]');
+  await page.click('[data-measure="distance"]');
+  for (const p of [[0, 0, 3], [4, 0, 3]]) {
+    const [x, y] = await page.evaluate((q) => ADV.project(q), p);
+    assert.deepEqual(await page.evaluate((a, b) => ADV.snap(a, b), x + 2, y + 2), p, "noeud avant");
+    await page.mouse.click(view.left + x + 2, view.top + y + 2);
+  }
+  assert.deepEqual(await page.evaluate(() => ADV.measurement()), { mode: "distance", points: [[0, 0, 3], [4, 0, 3]] });
+  assert.equal(await page.$eval("#props td:last-child", (el) => el.textContent), "4.00 m");
+  await page.close();
+
+  // perspective, iso : distance de A a B, survol de H
+  [page, view] = await open("derriere.html", false);
+  await page.click('[data-view="iso"]');
+  await page.click('[data-measure="distance"]');
+  const project = (p) => page.evaluate((q) => ADV.project(q), p);
+  const A = [4, 0, 3];
+  const B = [0, 6, 3];
+  const H = [0, 0, 3];
+  for (const p of [A, B]) {
+    const [x, y] = await project(p);
+    await page.mouse.click(view.left + x, view.top + y);
+  }
+  assert.deepEqual(await page.evaluate(() => ADV.measurement()), { mode: "distance", points: [A, B] });
+  const h = await project(H);
+  const cursor = [h[0] + 5, h[1]];
+  await page.mouse.move(view.left + cursor[0], view.top + cursor[1]);
+  near((await drawn(page)).hover[0], h, "survol");
+
+  // molette sous un pointeur immobile : le survol suit le noeud sous le curseur, pas l'ancien
+  for (let i = 0; i < 3; i++) await page.mouse.wheel({ deltaY: -100 });
+  await new Promise((done) => setTimeout(done, 200));
+  const moved = await project(H);
+  assert.ok(Math.hypot(moved[0] - h[0], moved[1] - h[1]) > 20, "H doit s'eloigner du curseur pour que le controle porte");
+  const target = await page.evaluate((a, b) => ADV.snap(a, b), ...cursor);
+  const hover = (await drawn(page)).hover;
+  if (target) near(hover[0], await project(target), "survol apres molette");
+  else assert.deepEqual(hover, [], "survol perime");
+
+  // zoom jusqu'a passer A derriere la camera : ni trait ni texte de travers, B seul, jamais de NaN
+  const depth = (p) => page.evaluate((q) => {
+    const c = ADV.camera();
+    return q.reduce((s, v, k) => s + (v - c.position[k]) * (c.focalPoint[k] - c.position[k]), 0);
+  }, p);
+  for (let n = 0; n < 80 && (await depth(A)) > 0; n++) await page.mouse.wheel({ deltaY: -100 });
+  await new Promise((done) => setTimeout(done, 200));
+  assert.ok((await depth(A)) < 0 && (await depth(B)) > 0, "A derriere la camera, B devant");
+  const svg = await drawn(page);
+  assert.ok(!svg.html.includes("NaN"), svg.html);
+  assert.equal(svg.lines, 0);
+  assert.equal(svg.texts, 0);
+  assert.equal(svg.points.length, 1);
+  near(svg.points[0], await project(B), "B");
+  assert.equal(await page.$eval("#props td:last-child", (el) => el.textContent), "7.21 m", "le volet garde la valeur");
+  await page.screenshot({ path: path.join(OUT, "derriere.png") });
+  await page.close();
+  assert.deepEqual(errors, []);
+  console.log("check OK : mesure et camera (face parallele, survol, point derriere la camera)");
+}
+
 // Accrochage sur 60 000 noeuds : une projection composite par appel, moins de 15 ms en moyenne.
 async function checkSnapSpeed(browser, file) {
-  const { payload } = readPage(file);
+  const { payload, data } = readPage(file);
   const count = 60000;
   const size = [12, 8, 3];
   payload.nodes = {
     points: pack(Float64Array.from({ length: count * 3 }, (_, i) => Math.random() * size[i % 3])),
     links: pack(Int32Array.from({ length: count * 2 }, (_, i) => (i % 2 ? 0 : i / 2))),
-    keys: ["lines:0"],
   };
+  data.nodeKeys = ["lines:0"];
+  payload.data.b64 = zlib.gzipSync(JSON.stringify(data)).toString("base64");
   const copy = writeCopy(file, "accrochage.html", payload);
   const page = await browser.newPage();
   const errors = [];
@@ -825,6 +926,7 @@ async function main() {
     await checkTree(browser, files[0]);
     for (const parallel of [true, false]) await checkCamera(browser, files[0], parallel);
     await checkMeasure(browser, files[0]);
+    await checkMeasureCamera(browser, files[0]);
     await checkSnapSpeed(browser, files[0]);
   } finally {
     await browser.close();

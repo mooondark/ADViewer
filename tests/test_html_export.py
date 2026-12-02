@@ -436,13 +436,15 @@ def test_float64_arrays_round_trip():
 def test_payload_nodes_are_limited_to_present_items():
     scene, payload = _payload(selection={("lines", 0), ("lines", 2)})
     nodes = payload["nodes"]
+    keys = json.loads(_unpack(payload["data"]))["nodeKeys"]   # compressees avec les proprietes
+    assert set(nodes) == {"points", "links"}
     present = {"%s:%d" % p for p in html_export.present_items(scene)}
-    assert set(nodes["keys"]) <= present == {"lines:0", "lines:2"}
+    assert set(keys) <= present == {"lines:0", "lines:2"}
     points = np.frombuffer(_unpack(nodes["points"]), dtype=np.float64).reshape(-1, 3)
     links = np.frombuffer(_unpack(nodes["links"]), dtype=np.int32).reshape(-1, 2)
     assert nodes["points"]["type"] == "Float64Array" and nodes["links"]["type"] == "Int32Array"
     assert len(points) == 4 and len(links) == 4
-    assert links[:, 0].max() < len(points) and links[:, 1].max() < len(nodes["keys"])
+    assert links[:, 0].max() < len(points) and links[:, 1].max() < len(keys)
 
 
 def test_payload_measure_follows_the_viewer_units():
@@ -590,13 +592,15 @@ def test_nodes_outside_the_clip_box_are_dropped():
 
 
 def test_links_and_keys_are_consistent():
-    w = _nodes_viewer(lines=[((0, 0, 0), (1, 0, 0)), ((1, 0, 0), (2, 0, 0))], punctual_supports=[(1, 0, 0)])
-    nodes = html_export.collect_nodes(w, {("support_punctual", 0), ("lines", 1), ("lines", 0)})
-    links, n = nodes["links"], len(nodes["points"])
+    w = _nodes_viewer(lines=[((i, 0, 0), (i + 1, 0, 0)) for i in range(11)], punctual_supports=[(1, 0, 0)])
+    nodes = html_export.collect_nodes(w, {("support_punctual", 0), ("lines", 10), ("lines", 2), ("lines", 1), ("lines", 0)})
+    links, n, keys = nodes["links"], len(nodes["points"]), nodes["keys"]
     assert links.dtype == np.int32 and links.shape[1] == 2
-    assert set(links[:, 1]) <= set(range(len(nodes["keys"])))
+    assert set(links[:, 1]) <= set(range(len(keys)))
     assert set(links[:, 0]) == set(range(n))
-    assert nodes["keys"] == sorted(nodes["keys"])
+    # role puis index numerique : lines:2 avant lines:10
+    assert keys == sorted(keys, key=lambda k: (k.rsplit(":", 1)[0], int(k.rsplit(":", 1)[1])))
+    assert keys.index("lines:2") < keys.index("lines:10")
 
 
 def test_no_present_item_gives_empty_arrays():

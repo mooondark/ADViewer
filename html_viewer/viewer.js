@@ -47,10 +47,11 @@ let props = {};
 let selectedKey = null;
 let pickCount = 0;
 let grw, renderer, renderWindow, apiWindow, selector;
-let modelNodes, usable;
+let modelNodes, usable, projected;   // projected : tampon de projectAll pour tous les noeuds
 let measureMode = null;
 let measurePoints = [];   // index de noeuds
 let hover = -1;
+let cursor = null;   // derniere position du pointeur sur la vue, pixels CSS
 
 function make(tag, text) {
   const el = document.createElement(tag);
@@ -117,8 +118,10 @@ function highlight() {
   }
 }
 
+// La camera a pu bouger sous un pointeur immobile (molette, ajustement) : le survol est recalcule.
 function render() {
   renderWindow.render();
+  if (measureMode && cursor) hover = snapIndex(...cursor);
   drawMeasure();
 }
 
@@ -126,12 +129,23 @@ function nodeAt(index) {
   return Array.from(modelNodes.points.subarray(3 * index, 3 * index + 3));
 }
 
-// Noeud utilisable le plus proche du point (pixels CSS de #view), ou -1 ; une seule matrice pour tous les noeuds.
-function snapIndex(x, y) {
+// Une seule matrice pour tous les points ; voir projectAll.
+function projectPoints(points, out) {
   const [width, height] = apiWindow.getSize();
   const ratio = window.devicePixelRatio;
   const matrix = renderer.getActiveCamera().getCompositeProjectionMatrix(width / height, -1, 1);
-  return nearestNode(projectAll(modelNodes.points, matrix, width / ratio, height / ratio), usable, x, y, SNAP_RADIUS);
+  return projectAll(points, matrix, width / ratio, height / ratio, out);
+}
+
+// Noeud utilisable le plus proche du point (pixels CSS de #view), ou -1.
+function snapIndex(x, y) {
+  return nearestNode(projectPoints(modelNodes.points, projected), usable, x, y, SNAP_RADIUS);
+}
+
+// Pixels CSS d'un noeud, null derriere la camera : jamais de NaN dans le SVG.
+function screenOf(index) {
+  const [x, y] = projectPoints(modelNodes.points.subarray(3 * index, 3 * index + 3));
+  return Number.isNaN(x) ? null : [x, y];
 }
 
 function svgNode(tag, attributes, text) {
@@ -142,26 +156,25 @@ function svgNode(tag, attributes, text) {
 }
 
 // Cotation redessinee apres chaque rendu : elle suit la camera et la taille de la vue.
+// Un point derriere la camera n'a pas de place a l'ecran : ni son cercle, ni ses traits, ni un texte qui en depend.
 function drawMeasure() {
   measureLayer.replaceChildren();
   if (!measureMode) return;
-  const screen = measurePoints.map((i) => project(nodeAt(i)));
+  const screen = measurePoints.map(screenOf);
   // distance : un trait ; angle : traits du point intermediaire vers chaque extremite
   for (const [from, to] of measureMode === "distance" ? [[0, 1]] : [[1, 0], [1, 2]]) {
-    if (Math.max(from, to) < screen.length) {
+    if (screen[from] && screen[to]) {
       svgNode("line", { x1: screen[from][0], y1: screen[from][1], x2: screen[to][0], y2: screen[to][1] });
     }
   }
   if (screen.length === MEASURE_POINTS[measureMode]) {
-    const [[x1, y1], [x2, y2]] = screen;
-    const at = measureMode === "distance" ? [(x1 + x2) / 2, (y1 + y2) / 2 - 8] : [x2, y2 - 14];
-    svgNode("text", { x: at[0], y: at[1] }, measureText());
+    const [a, b] = screen;
+    const at = measureMode === "distance" ? a && b && [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 8] : b && [b[0], b[1] - 14];
+    if (at) svgNode("text", { x: at[0], y: at[1] }, measureText());
   }
-  for (const [cx, cy] of screen) svgNode("circle", { cx, cy, r: 4, class: "point" });
-  if (hover >= 0) {
-    const [cx, cy] = project(nodeAt(hover));
-    svgNode("circle", { cx, cy, r: 8 });
-  }
+  for (const [cx, cy] of screen.filter(Boolean)) svgNode("circle", { cx, cy, r: 4, class: "point" });
+  const over = hover >= 0 && screenOf(hover);
+  if (over) svgNode("circle", { cx: over[0], cy: over[1], r: 8 });
 }
 
 // Valeur de la mesure terminee ; "-" si l'angle est indefini (un cote nul).
@@ -623,14 +636,16 @@ function listenClicks() {
 // Outils de mesure : survol du noeud accrochable, Echap pour quitter.
 function listenMeasure() {
   view.addEventListener("pointermove", (event) => {
-    if (!measureMode || event.buttons) return;   // pas pendant la navigation
     const rect = view.getBoundingClientRect();
-    const index = snapIndex(event.clientX - rect.left, event.clientY - rect.top);
+    cursor = [event.clientX - rect.left, event.clientY - rect.top];
+    if (!measureMode || event.buttons) return;   // pendant la navigation, render() s'en charge
+    const index = snapIndex(...cursor);
     if (index === hover) return;
     hover = index;
     drawMeasure();
   });
   view.addEventListener("pointerleave", () => {
+    cursor = null;
     hover = -1;
     drawMeasure();
   });
@@ -665,7 +680,8 @@ async function init() {
     for (const key of ["points", "verts", "lines", "polys", "element_index", "colors", "normals"]) mesh[key] = await unpack(a[key]);
     return mesh;
   }));
-  modelNodes = { ...payload.nodes, points: await unpack(payload.nodes.points), links: await unpack(payload.nodes.links) };
+  modelNodes = { points: await unpack(payload.nodes.points), links: await unpack(payload.nodes.links), keys: data.nodeKeys };
+  projected = new Float32Array(modelNodes.points.length);
 
   grw = vtkGenericRenderWindow.newInstance({ background: payload.colors.background });
   grw.setContainer(view);
