@@ -6,7 +6,7 @@ import vtkMapper from "@kitware/vtk.js/Rendering/Core/Mapper";
 import vtkPolyData from "@kitware/vtk.js/Common/DataModel/PolyData";
 import vtkDataArray from "@kitware/vtk.js/Common/Core/DataArray";
 import {
-  cellOfVertex, delta, distance3, formatValue, hiddenItems, keepCells, nearestNode, nodeState, projectAll, setChecked, takeTuples,
+  angleAt, cellOfVertex, delta, distance3, formatValue, hiddenItems, keepCells, nearestNode, nodeState, projectAll, setChecked, takeTuples,
   usableNodes, vertexEnds, visibleCells,
 } from "./logic.js";
 
@@ -146,17 +146,30 @@ function drawMeasure() {
   measureLayer.replaceChildren();
   if (!measureMode) return;
   const screen = measurePoints.map((i) => project(nodeAt(i)));
-  if (measureMode === "distance" && screen.length === 2) {
+  // distance : un trait ; angle : traits du point intermediaire vers chaque extremite
+  for (const [from, to] of measureMode === "distance" ? [[0, 1]] : [[1, 0], [1, 2]]) {
+    if (Math.max(from, to) < screen.length) {
+      svgNode("line", { x1: screen[from][0], y1: screen[from][1], x2: screen[to][0], y2: screen[to][1] });
+    }
+  }
+  if (screen.length === MEASURE_POINTS[measureMode]) {
     const [[x1, y1], [x2, y2]] = screen;
-    svgNode("line", { x1, y1, x2, y2 });
-    const value = formatValue(distance3(...measurePoints.map(nodeAt)), payload.measure.length);
-    svgNode("text", { x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 8 }, value);
+    const at = measureMode === "distance" ? [(x1 + x2) / 2, (y1 + y2) / 2 - 8] : [x2, y2 - 14];
+    svgNode("text", { x: at[0], y: at[1] }, measureText());
   }
   for (const [cx, cy] of screen) svgNode("circle", { cx, cy, r: 4, class: "point" });
   if (hover >= 0) {
     const [cx, cy] = project(nodeAt(hover));
     svgNode("circle", { cx, cy, r: 8 });
   }
+}
+
+// Valeur de la mesure terminee ; "-" si l'angle est indefini (un cote nul).
+function measureText() {
+  const points = measurePoints.map(nodeAt);
+  if (measureMode === "distance") return formatValue(distance3(...points), payload.measure.length);
+  const angle = angleAt(...points);
+  return angle === null ? "-" : formatValue(angle, payload.measure.angle);
 }
 
 function showMeasure(panel) {
@@ -166,10 +179,15 @@ function showMeasure(panel) {
     panel.append(make("p", ui.html_page_measure_hint));
     return;
   }
-  if (measureMode !== "distance") return;
   const length = (value) => formatValue(value, payload.measure.length);
-  const rows = [[ui.html_page_distance, length(distance3(...points))]];
-  delta(...points).forEach((d, k) => rows.push([ui[`html_page_delta_${"xyz"[k]}`], length(d)]));
+  let rows;
+  if (measureMode === "distance") {
+    rows = [[ui.html_page_distance, length(distance3(...points))]];
+    delta(...points).forEach((d, k) => rows.push([ui[`html_page_delta_${"xyz"[k]}`], length(d)]));
+  } else {
+    rows = [[ui.html_page_angle, measureText()], [ui.html_page_side_1, length(distance3(points[1], points[0]))],
+      [ui.html_page_side_2, length(distance3(points[1], points[2]))]];
+  }
   const table = make("table");
   for (const [label, value] of rows) {
     const row = table.insertRow();

@@ -90,6 +90,15 @@ export function delta(a, b) {
   return [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
 }
 
+// Angle en radians dans [0, pi] au point b entre ba et bc ; null si un cote est nul.
+export function angleAt(a, b, c) {
+  const u = delta(b, a);
+  const v = delta(b, c);
+  if (!Math.hypot(...u) || !Math.hypot(...v)) return null;
+  const cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  return Math.atan2(Math.hypot(...cross), u[0] * v[0] + u[1] * v[1] + u[2] * v[2]);   // sans arc cosinus : pas de NaN
+}
+
 // screen : paires x, y en pixels CSS ; NaN (derriere la camera) n'est jamais retenu.
 export function nearestNode(screen, usable, x, y, radius) {
   let best = -1;

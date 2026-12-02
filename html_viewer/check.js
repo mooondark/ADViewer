@@ -125,6 +125,13 @@ async function checkLogic() {
   assert.deepEqual([...logic.projectAll(Float64Array.of(0, 0, 0), shifted, 200, 100)], [200, 50]);
   const behind = identity.map((v, i) => (i === 15 ? 0 : v));
   assert.ok(logic.projectAll(Float64Array.of(0, 0, 0), behind, 200, 100).every(Number.isNaN));
+  assert.equal(logic.angleAt([1, 0, 0], [0, 0, 0], [0, 1, 0]), Math.PI / 2);
+  assert.equal(logic.angleAt([1, 0, 0], [0, 0, 0], [-1, 0, 0]), Math.PI);
+  assert.equal(logic.angleAt([1, 0, 0], [0, 0, 0], [2, 0, 0]), 0);
+  assert.equal(logic.angleAt([1, 0, 0], [0, 0, 0], [0, 0, 0]), null);
+  assert.equal(logic.angleAt([0, 0, 0], [0, 0, 0], [1, 0, 0]), null);
+  // vecteurs presque colineaires : l'arc cosinus ne doit jamais sortir de [-1, 1] (NaN)
+  assert.ok(Number.isFinite(logic.angleAt([0.1, 0.2, 0.3], [0, 0, 0], [0.2, 0.4, 0.6])));
 }
 
 async function launch() {
@@ -696,10 +703,85 @@ async function checkMeasure(browser, file) {
   assert.equal(await title(), ui.html_page_distance, "le volet garde la mesure");
 
   await page.screenshot({ path: path.join(OUT, "mesure.png") });
+
+  // angle : A, B (noeud commun) et C ; passer de Distance a Angle efface la mesure
+  const angleTable = (...values) => values.map((v, k) => [[ui.html_page_angle, ui.html_page_side_1, ui.html_page_side_2][k], v]);
+  const A = [0, 0, 3];
+  const B = [4, 0, 3];
+  const C = [4, 3, 3];
+  assert.equal(payload.measure.angle.unit, "°");
+  assert.equal(payload.measure.angle.decimals, 2);
+  await page.click('[data-measure="angle"]');
+  assert.deepEqual(await measurement(), { mode: "angle", points: [] });
+  assert.equal(await title(), ui.html_page_angle);
+  assert.equal(await page.$eval("#props p", (el) => el.textContent), ui.html_page_measure_hint);
+  await clickNode(A);
+  await clickNode(B);
+  svg = await drawn();   // point intermediaire trace des le deuxieme clic : un trait
+  assert.equal(svg.lines, 1);
+  assert.deepEqual(svg.texts, []);
+  assert.equal(await page.$eval("#props p", (el) => el.textContent), ui.html_page_measure_hint);
+  await clickNode(C);
+  assert.deepEqual(await rows(), angleTable("90.00 °", "4.00 m", "3.00 m"));
+  assert.deepEqual(await measurement(), { mode: "angle", points: [A, B, C] });
+  svg = await drawn();
+  assert.equal(svg.lines, 2);
+  assert.deepEqual(svg.texts, ["90.00 °"]);
+  const [pa, pb, pc] = [await project(A), await project(B), await project(C)];
+  const [text] = await page.$$eval("#measure text", (list) => list.map((t) => [Number(t.getAttribute("x")), Number(t.getAttribute("y"))]));
+  assert.ok(Math.hypot(text[0] - pb[0], text[1] - pb[1]) < 60, "la valeur est pres du sommet");
+  const ends = await page.$$eval("#measure line", (list) => list.map((l) => ["x1", "y1", "x2", "y2"].map((n) => Number(l.getAttribute(n)))));
+  near(ends[0].slice(0, 2), pb, "trait 1 part de B");
+  near(ends[1].slice(0, 2), pb, "trait 2 part de B");
+  const far = [ends[0].slice(2), ends[1].slice(2)];
+  assert.ok((Math.hypot(far[0][0] - pa[0], far[0][1] - pa[1]) <= 1 && Math.hypot(far[1][0] - pc[0], far[1][1] - pc[1]) <= 1)
+    || (Math.hypot(far[1][0] - pa[0], far[1][1] - pa[1]) <= 1 && Math.hypot(far[0][0] - pc[0], far[0][1] - pc[1]) <= 1), "traits vers A et C");
+  await page.screenshot({ path: path.join(OUT, "angle.png") });
+  // un clic apres une mesure terminee en commence une nouvelle
+  await clickNode(A);
+  assert.equal((await measurement()).points.length, 1);
+  assert.equal((await drawn()).lines, 0);
+  // Distance puis Angle : la mesure est effacee
+  await page.click('[data-measure="distance"]');
+  await clickNode(A);
+  await page.click('[data-measure="angle"]');
+  assert.deepEqual(await measurement(), { mode: "angle", points: [] });
+  assert.equal(await page.$eval("#measure", (el) => el.childElementCount), 0);
+  // deux clics sur le meme noeud : cote nul, angle "-", jamais de NaN
+  await clickNode(A);
+  await clickNode(B);
+  await clickNode(B);
+  assert.deepEqual(await rows(), angleTable("-", "4.00 m", "0.00 m"));
+  svg = await drawn();
+  assert.deepEqual(svg.texts, ["-"]);
+  assert.ok(!svg.html.includes("NaN") && !(await page.$eval("#props", (el) => el.textContent)).includes("NaN"));
+  // Echap quitte
   await page.keyboard.press("Escape");
+  assert.deepEqual(await measurement(), { mode: null, points: [] });
+  assert.deepEqual(await pressed(), ["false", "false"]);
+  assert.equal(await page.$eval("#props p", (el) => el.textContent), ui.html_page_no_selection);   // la selection est tombee au masquage
   assert.deepEqual(errors, []);
   await page.close();
-  console.log("check OK : mesure de distance");
+
+  // angle en radians : unite et decimales de la page
+  payload.measure.angle = { unit: "rad", factor: 1, decimals: 3 };
+  const rad = await browser.newPage();
+  rad.on("pageerror", (error) => errors.push(error.message));
+  await rad.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1.5 });
+  await rad.goto(pathToFileURL(writeCopy(file, "mesure_rad.html", payload)).href);
+  await rad.evaluate(() => window.ADV.ready);
+  await rad.click('[data-view="iso"]');
+  await rad.click('[data-measure="angle"]');
+  const radBox = await rad.$eval("#view", (el) => el.getBoundingClientRect().toJSON());
+  for (const p of [A, B, C]) {
+    const [x, y] = await rad.evaluate((q) => ADV.project(q), p);
+    await rad.mouse.click(radBox.left + x, radBox.top + y);
+  }
+  assert.deepEqual(await rad.$$eval("#measure text", (list) => list.map((t) => t.textContent)), ["1.571 rad"]);
+  assert.equal(await rad.$eval("#props td:last-child", (el) => el.textContent), "1.571 rad");
+  assert.deepEqual(errors, []);
+  await rad.close();
+  console.log("check OK : mesures de distance et d'angle");
 }
 
 // Accrochage sur 60 000 noeuds : une projection composite par appel, moins de 15 ms en moyenne.
