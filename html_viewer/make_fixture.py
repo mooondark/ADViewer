@@ -18,6 +18,9 @@ UI = {
     "html_page_types": "Types", "html_page_systems": "Systèmes", "html_page_properties": "Propriétés",
     "html_page_fit": "Ajuster", "html_page_front": "Face", "html_page_top": "Dessus", "html_page_right": "Droite",
     "html_page_iso": "Iso", "html_page_no_selection": "Cliquez un élément.",
+    "html_page_distance": "Distance", "html_page_angle": "Angle", "html_page_delta_x": "ΔX",
+    "html_page_delta_y": "ΔY", "html_page_delta_z": "ΔZ", "html_page_side_1": "Côté 1",
+    "html_page_side_2": "Côté 2", "html_page_measure_hint": "Cliquez un nœud.",
     "html_page_error": "Impossible d'afficher le modèle dans ce navigateur.",
     "html_type_lines": "Filaires", "html_type_planars": "Surfaciques", "html_type_load_areas": "Parois",
     "html_type_support_punctual": "Appuis ponctuels", "html_type_support_linear": "Appuis linéaires",
@@ -27,7 +30,7 @@ UNCHECKED = {6}
 # Image d'un pixel : les vraies icones viennent du viewer (main_window._html_view_icons).
 PIXEL = ("data:image/png;base64,"
          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
-ICONS = {name: PIXEL for name in ("fit", "front", "top", "right", "iso")}
+ICONS = {name: PIXEL for name in ("fit", "front", "top", "right", "iso", "distance", "angle")}
 COLORS = {"panel": "#202124", "fg": "#e8eaed", "dim": "#9aa0a6", "accent": "#8ab4f8", "border": "#3c4043"}
 SECTIONS = {1: {"name": "IPE 300", "type": "I_SYMETRIC"}, 2: {"name": "CHS 114.3x5", "type": "CIRCULAR_TUBE"},
             3: {"name": "RECT 30 20"}}

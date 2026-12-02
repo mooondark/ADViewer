@@ -18,6 +18,7 @@ import numpy as np
 import vtk
 from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
 
+import display_units
 from element_properties import property_sheet
 from viewer_widget import VTKViewerWidget
 
@@ -47,6 +48,7 @@ _PROPS_KEYS = {
 }
 _ARRAY_TYPES = {
     np.dtype(np.float32): "Float32Array",
+    np.dtype(np.float64): "Float64Array",
     np.dtype(np.uint32): "Uint32Array",
     np.dtype(np.int32): "Int32Array",
     np.dtype(np.uint8): "Uint8Array",
@@ -74,6 +76,11 @@ button { padding: 4px 12px; font: inherit; color: inherit; background: transpare
 button:hover, button:focus-visible { border-color: var(--accent); }
 #toolbar button { padding: 3px 6px; }
 #toolbar img { display: block; width: 24px; height: 24px; }
+#toolbar button[aria-pressed=true] { border-color: var(--accent); background: var(--border); }
+#measure { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#measure * { fill: none; stroke: var(--selection); stroke-width: 2px; }
+#measure .point { fill: var(--selection); }
+#measure text { fill: var(--ink); stroke: var(--background); stroke-width: 4px; paint-order: stroke; text-anchor: middle; font: bold 13px "Segoe UI", sans-serif; }
 aside { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; }
 #left { width: 260px; }
 #right { width: 320px; }
@@ -111,6 +118,7 @@ td { padding: 2px 4px; border-bottom: 1px solid var(--border); vertical-align: t
 <h1>$title</h1>
 <div id="stage">
 <div id="view"></div>
+<svg id="measure" aria-hidden="true"></svg>
 <div id="error" role="alert"></div>
 </div>
 <div id="toolbar">
@@ -119,6 +127,8 @@ td { padding: 2px 4px; border-bottom: 1px solid var(--border); vertical-align: t
 <button type="button" data-view="top" data-ui="html_page_top"></button>
 <button type="button" data-view="right" data-ui="html_page_right"></button>
 <button type="button" data-view="iso" data-ui="html_page_iso"></button>
+<button type="button" data-measure="distance" data-ui="html_page_distance" aria-pressed="false"></button>
+<button type="button" data-measure="angle" data-ui="html_page_angle" aria-pressed="false"></button>
 </div>
 </main>
 <div class="splitter" data-panel="right" role="separator" aria-orientation="vertical" tabindex="0"></div>
@@ -309,6 +319,47 @@ def present_items(scene: list[dict]) -> set[tuple[str, int]]:
     return {(entry["role"], int(i)) for entry in scene for i in np.unique(entry["element_index"])}
 
 
+_NODE_LISTS = {
+    "lines": "lines", "planars": "planars", "load_areas": "load_areas", "support_punctual": "punctual_supports",
+    "support_linear": "linear_supports", "support_planar": "planar_supports",
+}
+
+
+def _element_nodes(role, element):
+    if role == "support_punctual":
+        return [element]
+    if role in ("lines", "support_linear"):
+        return list(element)
+    nodes = list(element["outer"])
+    for loop in element.get("openings") or []:
+        nodes += loop
+    return nodes
+
+
+def collect_nodes(viewer, present: set[tuple[str, int]]) -> dict:
+    """Noeuds des elements presents, hors boite de coupe, fusionnes a 1 mm ; links = (noeud, index dans keys)."""
+    cells, points, keys, links = {}, [], [], []
+    for role, index in sorted(present):
+        found = set()
+        for point in _element_nodes(role, viewer._model_data[_NODE_LISTS[role]][index]):
+            if not viewer._clip.accepts_point(point):
+                continue
+            # shortcut: deux noeuds de part et d'autre d'une frontiere de cellule ne fusionnent pas, acceptable a 1 mm
+            cell = tuple(round(float(c) / 1e-3) for c in point)
+            if cell not in cells:
+                cells[cell] = len(points)
+                points.append([float(c) for c in point])
+            found.add(cells[cell])
+        if found:
+            links += [(node, len(keys)) for node in sorted(found)]
+            keys.append(_key(role, index))
+    return {
+        "points": np.array(points, dtype=np.float64).reshape(-1, 3),
+        "links": np.array(links, dtype=np.int32).reshape(-1, 2),
+        "keys": keys,
+    }
+
+
 def exportable_selection(scene: list[dict], selected_items: list[dict]) -> set[tuple[str, int]]:
     """Elements selectionnes presents dans la scene, roles ramenes a ceux de la scene."""
     aliases = {alias: "lines" for alias in VTKViewerWidget._LINE_ROLE_ALIASES}
@@ -368,7 +419,9 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
                   system_label, unchecked_systems=frozenset(), icons: dict | None = None) -> dict:
     """Donnees de la page ; proprietes et systemes limites aux elements presents dans la scene."""
     present = present_items(scene)
+    nodes = collect_nodes(viewer, present)
     data = {
+        "nodeKeys": nodes.pop("keys"),   # compressees avec les proprietes, qui portent les memes cles
         "props": {
             _key(role, index): property_sheet(role, model_data[_PROPS_KEYS[role]][index])
             for role, index in sorted(present)
@@ -379,6 +432,10 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
         ),
     }
     camera = viewer.renderer.GetActiveCamera()
+    measure = {}
+    for kind in ("length", "angle"):
+        unit, decimals = display_units.state_for(kind)
+        measure[kind] = {"unit": display_units.label(unit), "factor": display_units.scale(kind), "decimals": decimals}
     return {
         "title": title,
         "icons": icons or {},
@@ -398,6 +455,8 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
             "fit": fit,
         },
         "actors": [{key: _pack(value) for key, value in entry.items()} for entry in scene],
+        "nodes": {key: _pack(value) for key, value in nodes.items()},
+        "measure": measure,
         "data": {"b64": _pack_bytes(json.dumps(data, ensure_ascii=False).encode("utf-8"))},
     }
 

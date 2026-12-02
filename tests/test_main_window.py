@@ -633,13 +633,13 @@ def test_html_page_view_buttons_get_the_viewer_icons_of_the_current_theme(window
     for theme in ("light", "dark"):
         window.apply_theme(theme)
         urls = window._html_view_icons()
-        assert list(urls) == ["fit", "front", "top", "right", "iso"]
+        assert list(urls) == ["fit", "front", "top", "right", "iso", "distance", "angle"]
         for url in urls.values():
             head, data = url.split(",", 1)
             assert head == "data:image/png;base64"
             image = mw.QPixmap()
             assert image.loadFromData(base64.b64decode(data), "PNG") and image.width() >= 24
-        assert len(set(urls.values())) == 5
+        assert len(set(urls.values())) == 7
         by_theme[theme] = urls
     assert all(by_theme["light"][name] != by_theme["dark"][name] for name in by_theme["light"])
 

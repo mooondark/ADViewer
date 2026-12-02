@@ -158,7 +158,7 @@ def test_success_writes_the_bundled_page_and_reports_it(monkeypatch):
     assert kwargs["system_label"] is host._system_tree_label
     assert kwargs["unchecked_systems"] is host._unchecked_system_eids.return_value
     assert kwargs["ui"] == {k: tr_ui(k) for k in mw.lang_fr.MSG_UI if k.startswith(("html_page_", "html_type_"))}
-    assert len(kwargs["ui"]) == 16
+    assert len(kwargs["ui"]) == 24
     with open(os.path.join(os.path.dirname(mw.__file__), "html_viewer", "viewer.bundle.js"), encoding="utf-8") as f:
         assert seen["render_html"].call_args.args == (payload, f.read())
     assert seen["write_atomic"].call_args.args == (r"C:\x\out.html", "<html>")

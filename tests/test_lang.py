@@ -51,6 +51,12 @@ def test_lang_en_placeholders_match_lang_fr():
             )
 
 
+def test_new_html_texts_exist_in_both_languages():
+    keys = ("distance", "angle", "delta_x", "delta_y", "delta_z", "side_1", "side_2", "measure_hint")
+    for key in keys:
+        assert lang_fr.MSG_UI["html_page_" + key] and lang_en.MSG_UI["html_page_" + key]
+
+
 def test_set_language_switches_active_dict():
     viewer_config.set_language("en")
     try:

@@ -5,10 +5,13 @@ import vtkActor from "@kitware/vtk.js/Rendering/Core/Actor";
 import vtkMapper from "@kitware/vtk.js/Rendering/Core/Mapper";
 import vtkPolyData from "@kitware/vtk.js/Common/DataModel/PolyData";
 import vtkDataArray from "@kitware/vtk.js/Common/Core/DataArray";
-import { cellOfVertex, hiddenItems, keepCells, nodeState, setChecked, takeTuples, vertexEnds, visibleCells } from "./logic.js";
+import {
+  angleAt, cellOfVertex, delta, distance3, formatValue, hiddenItems, keepCells, nearestNode, nodeState, projectAll, setChecked, takeTuples,
+  usableNodes, vertexEnds, visibleCells,
+} from "./logic.js";
 
 const ROLES = ["lines", "planars", "load_areas", "support_punctual", "support_linear", "support_planar"];
-const TYPES = { Float32Array, Uint32Array, Int32Array, Uint8Array };
+const TYPES = { Float32Array, Float64Array, Uint32Array, Int32Array, Uint8Array };
 const VIEWS = {
   front: [[0, -1, 0], [0, 0, 1]],
   top: [[0, 0, 1], [0, 1, 0]],
@@ -27,10 +30,14 @@ const DOUBLE_CLICK_PIXELS = 6;
 const PANEL_MIN = 160;   // pixels CSS
 const VIEW_MIN = 200;
 const KEY_STEP = 20;
+const SNAP_RADIUS = 12;   // pixels CSS
+const MEASURE_POINTS = { distance: 2, angle: 3 };
+const SVG = "http://www.w3.org/2000/svg";
 // Si les donnees de la page sont illisibles, ses textes le sont aussi.
 const FALLBACK_ERROR = "Impossible d'afficher le modèle. / Unable to display the model.";
 
 const view = document.getElementById("view");
+const measureLayer = document.getElementById("measure");
 const entries = [];
 const hiddenRoles = new Set();
 const roleBoxes = new Map();
@@ -40,6 +47,11 @@ let props = {};
 let selectedKey = null;
 let pickCount = 0;
 let grw, renderer, renderWindow, apiWindow, selector;
+let modelNodes, usable, projected;   // projected : tampon de projectAll pour tous les noeuds
+let measureMode = null;
+let measurePoints = [];   // index de noeuds
+let hover = -1;
+let cursor = null;   // derniere position du pointeur sur la vue, pixels CSS
 
 function make(tag, text) {
   const el = document.createElement(tag);
@@ -106,13 +118,126 @@ function highlight() {
   }
 }
 
+// La camera a pu bouger sous un pointeur immobile (molette, ajustement) : le survol est recalcule.
 function render() {
   renderWindow.render();
+  if (measureMode && cursor) hover = snapIndex(...cursor);
+  drawMeasure();
+}
+
+function nodeAt(index) {
+  return Array.from(modelNodes.points.subarray(3 * index, 3 * index + 3));
+}
+
+// Une seule matrice pour tous les points ; voir projectAll.
+function projectPoints(points, out) {
+  const [width, height] = apiWindow.getSize();
+  const ratio = window.devicePixelRatio;
+  const matrix = renderer.getActiveCamera().getCompositeProjectionMatrix(width / height, -1, 1);
+  return projectAll(points, matrix, width / ratio, height / ratio, out);
+}
+
+// Noeud utilisable le plus proche du point (pixels CSS de #view), ou -1.
+function snapIndex(x, y) {
+  return nearestNode(projectPoints(modelNodes.points, projected), usable, x, y, SNAP_RADIUS);
+}
+
+// Pixels CSS d'un noeud, null derriere la camera : jamais de NaN dans le SVG.
+function screenOf(index) {
+  const [x, y] = projectPoints(modelNodes.points.subarray(3 * index, 3 * index + 3));
+  return Number.isNaN(x) ? null : [x, y];
+}
+
+function svgNode(tag, attributes, text) {
+  const el = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
+  if (text !== undefined) el.textContent = text;
+  measureLayer.append(el);
+}
+
+// Cotation redessinee apres chaque rendu : elle suit la camera et la taille de la vue.
+// Un point derriere la camera n'a pas de place a l'ecran : ni son cercle, ni ses traits, ni un texte qui en depend.
+function drawMeasure() {
+  measureLayer.replaceChildren();
+  if (!measureMode) return;
+  const screen = measurePoints.map(screenOf);
+  // distance : un trait ; angle : traits du point intermediaire vers chaque extremite
+  for (const [from, to] of measureMode === "distance" ? [[0, 1]] : [[1, 0], [1, 2]]) {
+    if (screen[from] && screen[to]) {
+      svgNode("line", { x1: screen[from][0], y1: screen[from][1], x2: screen[to][0], y2: screen[to][1] });
+    }
+  }
+  if (screen.length === MEASURE_POINTS[measureMode]) {
+    const [a, b] = screen;
+    const at = measureMode === "distance" ? a && b && [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 8] : b && [b[0], b[1] - 14];
+    if (at) svgNode("text", { x: at[0], y: at[1] }, measureText());
+  }
+  for (const [cx, cy] of screen.filter(Boolean)) svgNode("circle", { cx, cy, r: 4, class: "point" });
+  const over = hover >= 0 && screenOf(hover);
+  if (over) svgNode("circle", { cx: over[0], cy: over[1], r: 8 });
+}
+
+// Valeur de la mesure terminee ; "-" si l'angle est indefini (un cote nul).
+function measureText() {
+  const points = measurePoints.map(nodeAt);
+  if (measureMode === "distance") return formatValue(distance3(...points), payload.measure.length);
+  const angle = angleAt(...points);
+  return angle === null ? "-" : formatValue(angle, payload.measure.angle);
+}
+
+function showMeasure(panel) {
+  panel.append(make("h3", ui[`html_page_${measureMode}`]));
+  const points = measurePoints.map(nodeAt);
+  if (points.length < MEASURE_POINTS[measureMode]) {
+    panel.append(make("p", ui.html_page_measure_hint));
+    return;
+  }
+  const length = (value) => formatValue(value, payload.measure.length);
+  let rows;
+  if (measureMode === "distance") {
+    rows = [[ui.html_page_distance, length(distance3(...points))]];
+    delta(...points).forEach((d, k) => rows.push([ui[`html_page_delta_${"xyz"[k]}`], length(d)]));
+  } else {
+    rows = [[ui.html_page_angle, measureText()], [ui.html_page_side_1, length(distance3(points[1], points[0]))],
+      [ui.html_page_side_2, length(distance3(points[1], points[2]))]];
+  }
+  const table = make("table");
+  for (const [label, value] of rows) {
+    const row = table.insertRow();
+    row.insertCell().textContent = label;
+    row.insertCell().textContent = value;
+  }
+  panel.append(table);
+}
+
+// Un seul outil a la fois ; changer d'outil ou le quitter efface la mesure.
+function setMeasure(mode) {
+  measureMode = mode;
+  measurePoints = [];
+  hover = -1;
+  pickCount++;   // un pointage en cours ne selectionne plus
+  for (const button of document.querySelectorAll("[data-measure]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.measure === mode));
+  }
+  showProps();
+  drawMeasure();
+}
+
+function addMeasurePoint(index) {
+  if (index < 0) return;   // aucun noeud a portee
+  if (measurePoints.length === MEASURE_POINTS[measureMode]) measurePoints = [];
+  measurePoints.push(index);
+  showProps();
+  drawMeasure();
 }
 
 function showProps() {
   const panel = document.getElementById("props");
   panel.replaceChildren();
+  if (measureMode) {
+    showMeasure(panel);
+    return;
+  }
   const sheet = selectedKey && props[selectedKey];
   if (!sheet) {
     panel.append(make("p", ui.html_page_no_selection));
@@ -161,6 +286,9 @@ function applyVisibility() {
   }
   // Au-dela de 2^24 sommets, vtk.js ajoute la passe des 8 bits hauts.
   selector.setMaximumCellId(vertices - 1);
+  const visibleKeys = modelNodes.keys.map((key) => !hidden.has(key) && !hiddenRoles.has(roleOf(key)));
+  usable = usableNodes(modelNodes.links, modelNodes.points.length / 3, (k) => visibleKeys[k]);
+  hover = -1;
   if (selectedKey && (hidden.has(selectedKey) || hiddenRoles.has(roleOf(selectedKey)))) selectedKey = null;
   select(selectedKey);
 }
@@ -480,7 +608,10 @@ function listenSplitters() {
       resize(panel.offsetWidth + sign * step);
     });
   }
-  new ResizeObserver(() => grw.resize()).observe(view);
+  new ResizeObserver(() => {
+    grw.resize();   // rend sans passer par render()
+    drawMeasure();
+  }).observe(view);
 }
 
 function listenClicks() {
@@ -492,9 +623,34 @@ function listenClicks() {
     if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) >= CLICK_MOVE) return;
     down = null;
     const rect = view.getBoundingClientRect();
+    if (measureMode) {
+      addMeasurePoint(snapIndex(event.clientX - rect.left, event.clientY - rect.top));
+      return;
+    }
     const count = ++pickCount;
     const key = await pick(event.clientX - rect.left, event.clientY - rect.top);
     if (count === pickCount) select(key);   // un clic plus recent l'emporte
+  });
+}
+
+// Outils de mesure : survol du noeud accrochable, Echap pour quitter.
+function listenMeasure() {
+  view.addEventListener("pointermove", (event) => {
+    const rect = view.getBoundingClientRect();
+    cursor = [event.clientX - rect.left, event.clientY - rect.top];
+    if (!measureMode || event.buttons) return;   // pendant la navigation, render() s'en charge
+    const index = snapIndex(...cursor);
+    if (index === hover) return;
+    hover = index;
+    drawMeasure();
+  });
+  view.addEventListener("pointerleave", () => {
+    cursor = null;
+    hover = -1;
+    drawMeasure();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && measureMode) setMeasure(null);
   });
 }
 
@@ -504,9 +660,16 @@ async function init() {
   document.querySelectorAll("[data-ui]").forEach((el) => {
     el.textContent = ui[el.dataset.ui] ?? "";
   });
+  const style = document.documentElement.style;
   for (const name of ["panel", "fg", "dim", "accent", "border"]) {
-    if (payload.colors[name]) document.documentElement.style.setProperty(`--${name}`, payload.colors[name]);
+    if (payload.colors[name]) style.setProperty(`--${name}`, payload.colors[name]);
   }
+  // Cotation : couleur de selection, texte contraste sur le fond de la vue.
+  const rgb = (color) => `rgb(${color.map((c) => Math.round(c * 255))})`;
+  const background = payload.colors.background;
+  style.setProperty("--selection", rgb(payload.colors.selection));
+  style.setProperty("--background", rgb(background));
+  style.setProperty("--ink", 0.299 * background[0] + 0.587 * background[1] + 0.114 * background[2] > 0.5 ? "#000" : "#fff");
   const probe = document.createElement("canvas");
   if (!(probe.getContext("webgl2") || probe.getContext("webgl"))) throw new Error("WebGL indisponible");
   const data = JSON.parse(new TextDecoder().decode(await gunzip(payload.data.b64)));
@@ -517,6 +680,8 @@ async function init() {
     for (const key of ["points", "verts", "lines", "polys", "element_index", "colors", "normals"]) mesh[key] = await unpack(a[key]);
     return mesh;
   }));
+  modelNodes = { points: await unpack(payload.nodes.points), links: await unpack(payload.nodes.links), keys: data.nodeKeys };
+  projected = new Float32Array(modelNodes.points.length);
 
   grw = vtkGenericRenderWindow.newInstance({ background: payload.colors.background });
   grw.setContainer(view);
@@ -548,9 +713,10 @@ async function init() {
   else renderer.resetCameraClippingRange();
 
   buildPanels();
-  for (const button of document.querySelectorAll("[data-view]")) {
-    button.addEventListener("click", () => setView(button.dataset.view));
-    const icon = payload.icons[button.dataset.view];
+  for (const button of document.querySelectorAll("[data-view], [data-measure]")) {
+    const { view: name, measure } = button.dataset;
+    button.addEventListener("click", () => (name ? setView(name) : setMeasure(measureMode === measure ? null : measure)));
+    const icon = payload.icons[name ?? measure];
     if (!icon) continue;   // sans icone, le libelle reste
     const image = make("img");
     image.src = icon;
@@ -560,6 +726,7 @@ async function init() {
     button.replaceChildren(image);
   }
   listenClicks();
+  listenMeasure();
   listenNavigation();
   listenSplitters();
   applyVisibility();
@@ -582,6 +749,12 @@ window.ADV = {
   },
   setTypeVisible,
   setSystemChecked,
+  setMeasure,
+  snap: (x, y) => {
+    const index = snapIndex(x, y);
+    return index < 0 ? null : nodeAt(index);
+  },
+  measurement: () => ({ mode: measureMode, points: measurePoints.map(nodeAt) }),
   counts: () => entries.map((e) => ({
     name: e.a.name,
     cells: e.pd.getNumberOfCells(),

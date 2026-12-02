@@ -23,6 +23,7 @@
   - Content: the model as displayed, or the selection after confirmation (no loads, results, grid or mesh; displayed load areas are exported)
   - Same navigation as the viewer (constrained orbit), view buttons with the same icons
   - Properties on click, hiding by type and by system (collapsible tree), resizable panels
+  - Distance and angle measurements between nodes (snapping to the nodes of exported elements), dimension drawn in the view, values in the viewer's units
 - Filter / Isolate elements,
 - Save viewport into PNG file (HD, Full HD, QHD, 4K or a multiplier of the view size)
 - Structural system tree, with selection/isolation by system

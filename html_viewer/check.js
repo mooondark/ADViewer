@@ -16,7 +16,7 @@ const BROWSERS = [
 ];
 const HOSTILE = "</script><img src=x onerror=window.hacked=1>";
 const MODES = ["profiles_hidden", "profiles_wire", "wireframe"];
-const TYPES = { Float32Array, Uint32Array, Int32Array, Uint8Array };
+const TYPES = { Float32Array, Float64Array, Uint32Array, Int32Array, Uint8Array };
 const OUT = path.join(os.tmpdir(), "adv-check");
 
 function gunzip(block) {
@@ -27,11 +27,25 @@ function unpack(block) {
   return new TYPES[block.type](new Uint8Array(gunzip(block)).buffer);   // copie alignee
 }
 
+function pack(array) {
+  return { type: array.constructor.name, b64: zlib.gzipSync(Buffer.from(array.buffer)).toString("base64") };
+}
+
 function readPage(file) {
   const page = fs.readFileSync(file, "utf8");
   const start = page.indexOf(">", page.indexOf('<script type="application/json" id="data">')) + 1;
   const payload = JSON.parse(page.slice(start, page.indexOf("</script>", start)));
   return { payload, data: JSON.parse(gunzip(payload.data).toString("utf8")) };
+}
+
+// Copie de la page avec d'autres donnees, "<" echappe comme render_html.
+function writeCopy(file, name, payload) {
+  const html = fs.readFileSync(file, "utf8");
+  const start = html.indexOf(">", html.indexOf('<script type="application/json" id="data">')) + 1;
+  const copy = path.join(OUT, name);
+  const json = JSON.stringify(payload).replaceAll("<", String.fromCharCode(92) + "u003c");
+  fs.writeFileSync(copy, html.slice(0, start) + json + html.slice(html.indexOf("</script>", start)));
+  return copy;
 }
 
 // Point a viser par element, sur sa cellule la plus proche de son centre : centre d'une face pleine,
@@ -90,6 +104,48 @@ async function checkLogic() {
   logic.setChecked(tree[0].children[0], true);
   assert.equal(logic.nodeState(tree[0]), "partial");
   assert.deepEqual([...logic.hiddenItems(tree)], []);
+
+  // mesures
+  assert.equal(logic.distance3([0, 0, 0], [3, 4, 0]), 5);
+  assert.deepEqual(logic.delta([1, 2, 3], [4, 6, 3]), [3, 4, 0]);
+  const screen = Float32Array.of(0, 0, 0, 10, 0, 0, 3, 4, 0, NaN, NaN, NaN);
+  const all = Uint8Array.of(1, 1, 1, 1);
+  assert.equal(logic.nearestNode(screen, all, 9, 1, 12), 1);
+  assert.equal(logic.nearestNode(screen, all, 50, 50, 12), -1);
+  assert.equal(logic.nearestNode(screen, Uint8Array.of(1, 0, 1, 1), 9, 1, 12), 2);
+  // a 1 px pres, le plus proche de la camera l'emporte, dans les deux ordres ; au-dela, le plus proche a l'ecran
+  const three = Uint8Array.of(1, 1, 1);
+  assert.equal(logic.nearestNode(Float32Array.of(5, 5, 0.5, 5, 5, -0.2, 5.5, 5, 0.9), three, 5, 5, 12), 1);
+  assert.equal(logic.nearestNode(Float32Array.of(5, 5, -0.2, 5, 5, 0.5, 5.5, 5, 0.9), three, 5, 5, 12), 0);
+  assert.equal(logic.nearestNode(Float32Array.of(5, 5.8, -0.9, 5, 5, 0.5, 9, 5, -1), three, 5, 5, 12), 0);
+  assert.equal(logic.nearestNode(Float32Array.of(5, 5, 0.5, 8, 5, -0.9), Uint8Array.of(1, 1), 5, 5, 12), 0);
+  // un noeud a deux proprietaires dont un seul visible reste utilisable
+  assert.deepEqual([...logic.usableNodes(Int32Array.of(0, 0, 1, 0, 1, 1, 2, 1), 3, (k) => k === 0)], [1, 1, 0]);
+  assert.equal(logic.formatValue(6.4, { unit: "m", factor: 1, decimals: 2 }), "6.40 m");
+  assert.equal(logic.formatValue(6.4, { unit: "mm", factor: 1000, decimals: 0 }), "6400 mm");
+  assert.equal(logic.formatValue(-0.001, { unit: "m", factor: 1, decimals: 2 }), "0.00 m");
+  // matrice en lignes comme getCompositeProjectionMatrix ; pixels CSS depuis le coin haut gauche
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  assert.deepEqual([...logic.projectAll(Float64Array.of(0.5, -0.5, 0.25, -1, 1, 0), identity, 200, 100)], [150, 75, 0.25, 0, 0, 0]);
+  const shifted = identity.map((v, i) => (i === 3 ? 1 : v));
+  assert.deepEqual([...logic.projectAll(Float64Array.of(0, 0, 0), shifted, 200, 100)], [200, 50, 0]);
+  const behind = identity.map((v, i) => (i === 15 ? 0 : v));
+  assert.ok(logic.projectAll(Float64Array.of(0, 0, 0), behind, 200, 100).every(Number.isNaN));
+  // profondeur z / w, pas w
+  const halved = identity.map((v, i) => (i === 15 ? 2 : v));
+  assert.deepEqual([...logic.projectAll(Float64Array.of(0, 0, 0.5), halved, 200, 100)], [100, 50, 0.25]);
+  // tampon reutilise : entierement reecrit, rien ne reste d'un appel precedent
+  const buffer = new Float32Array(6);
+  assert.equal(logic.projectAll(Float64Array.of(0.5, -0.5, 0.25, -1, 1, 0), identity, 200, 100, buffer), buffer);
+  logic.projectAll(Float64Array.of(0, 0, 0, 0, 0, 0), behind, 200, 100, buffer);
+  assert.ok(buffer.every(Number.isNaN));
+  assert.equal(logic.angleAt([1, 0, 0], [0, 0, 0], [0, 1, 0]), Math.PI / 2);
+  assert.equal(logic.angleAt([1, 0, 0], [0, 0, 0], [-1, 0, 0]), Math.PI);
+  assert.equal(logic.angleAt([1, 0, 0], [0, 0, 0], [2, 0, 0]), 0);
+  assert.equal(logic.angleAt([1, 0, 0], [0, 0, 0], [0, 0, 0]), null);
+  assert.equal(logic.angleAt([0, 0, 0], [0, 0, 0], [1, 0, 0]), null);
+  // vecteurs presque colineaires : l'arc cosinus ne doit jamais sortir de [-1, 1] (NaN)
+  assert.ok(Number.isFinite(logic.angleAt([0.1, 0.2, 0.3], [0, 0, 0], [0.2, 0.4, 0.6])));
 }
 
 async function launch() {
@@ -222,11 +278,11 @@ async function checkPage(browser, file) {
   assert.equal(await page.$eval("#error", (el) => el.textContent), "");
   await page.screenshot({ path: file.replace(/\.html$/, ".png") });
 
-  // boutons de vue : icone du viewer, libelle en infobulle et pour les lecteurs d'ecran
+  // boutons de vue et de mesure : icone du viewer, libelle en infobulle et pour les lecteurs d'ecran
   const buttons = await page.$$eval("#toolbar button", (list) => list.map((b) => [
-    b.dataset.view, b.querySelector("img")?.naturalWidth > 0, b.textContent, b.title, b.getAttribute("aria-label"),
+    b.dataset.view ?? b.dataset.measure, b.querySelector("img")?.naturalWidth > 0, b.textContent, b.title, b.getAttribute("aria-label"),
   ]));
-  assert.deepEqual(buttons, ["fit", "front", "top", "right", "iso"].map((name) => {
+  assert.deepEqual(buttons, ["fit", "front", "top", "right", "iso", "distance", "angle"].map((name) => {
     const label = payload.ui[`html_page_${name}`];
     return [name, true, "", label, label];
   }));
@@ -473,11 +529,7 @@ async function checkTree(browser, file) {
   const { payload, data } = readPage(file);
   data.systems[0].children[0].children.push({ label: "Sous-niveau", items: [], children: [], checked: true, pruned: [] });
   payload.data.b64 = zlib.gzipSync(JSON.stringify(data)).toString("base64");
-  const html = fs.readFileSync(file, "utf8");
-  const start = html.indexOf(">", html.indexOf('<script type="application/json" id="data">')) + 1;
-  const copy = path.join(OUT, "arbre.html");
-  const json = JSON.stringify(payload).replaceAll("<", String.fromCharCode(92) + "u003c");
-  fs.writeFileSync(copy, html.slice(0, start) + json + html.slice(html.indexOf("</script>", start)));
+  const copy = writeCopy(file, "arbre.html", payload);
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -518,6 +570,352 @@ async function checkTree(browser, file) {
   console.log("check OK : arbre des systemes");
 }
 
+// Outil Distance sur le modele d'essai : barres de (0, 3i, 3) a (4, 3i, 3), ouverture de (8.5, 0, 0.5) a (9.5, 0, 2).
+async function checkMeasure(browser, file) {
+  const { payload, data } = readPage(file);
+  const ui = payload.ui;
+  assert.deepEqual(payload.measure.length, { unit: "m", factor: 1, decimals: 2 });
+  // le bout (4, 0, 3) de la barre 0 est aussi rattache au surfacique : noeud commun
+  const points = unpack(payload.nodes.points);
+  const shared = [...Array(points.length / 3).keys()].find((i) => [4, 0, 3].every((v, k) => points[i * 3 + k] === v));
+  assert.notEqual(shared, undefined);
+  assert.deepEqual(Object.keys(payload.nodes).sort(), ["links", "points"], "cles des noeuds compressees dans data");
+  payload.nodes.links = pack(Int32Array.from([...unpack(payload.nodes.links), shared, data.nodeKeys.indexOf("planars:0")]));
+  const copy = writeCopy(file, "mesure.html", payload);
+  const centers = targets(payload);
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("console", (msg) => msg.type() === "error" && errors.push(msg.text()));
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1.5 });
+  await page.goto(pathToFileURL(copy).href);
+  await page.evaluate(() => window.ADV.ready);
+  await page.click('[data-view="iso"]');
+  const view = await page.$eval("#view", (el) => el.getBoundingClientRect().toJSON());
+  const project = (p) => page.evaluate((q) => ADV.project(q), p);
+  const snap = (x, y) => page.evaluate((a, b) => ADV.snap(a, b), x, y);
+  const clickAt = ([x, y]) => page.mouse.click(view.left + x, view.top + y);
+  const clickNode = async (p) => clickAt(await project(p));
+  const measurement = () => page.evaluate(() => ADV.measurement());
+  const pressed = () => page.$$eval("[data-measure]", (list) => list.map((b) => b.getAttribute("aria-pressed")));
+  const rows = () => page.$$eval("#props tr", (list) => list.map((tr) => [...tr.cells].map((c) => c.textContent)));
+  const table = (...values) => values.map((v, k) => [ui[["html_page_distance", "html_page_delta_x", "html_page_delta_y", "html_page_delta_z"][k]], v]);
+  const drawn = () => page.$eval("#measure", (el) => ({
+    lines: el.querySelectorAll("line").length,
+    texts: [...el.querySelectorAll("text")].map((t) => t.textContent),
+    circles: [...el.querySelectorAll("circle")].map((c) => [Number(c.getAttribute("cx")), Number(c.getAttribute("cy"))]),
+    html: el.outerHTML,
+  }));
+  const near = (a, b, label) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) <= 1, `${label} : ${a} au lieu de ${b}`);
+  const title = () => page.$eval("#props h3", (el) => el.textContent);
+  assert.equal(await page.$eval("#measure", (el) => getComputedStyle(el).pointerEvents), "none");
+
+  // boutons a bascule, un seul actif, au clavier aussi
+  assert.deepEqual(await pressed(), ["false", "false"]);
+  await page.click('[data-measure="distance"]');
+  assert.deepEqual(await pressed(), ["true", "false"]);
+  await page.click('[data-measure="angle"]');
+  assert.deepEqual(await pressed(), ["false", "true"]);
+  await page.click('[data-measure="angle"]');
+  assert.deepEqual(await pressed(), ["false", "false"]);
+  assert.deepEqual(await measurement(), { mode: null, points: [] });
+  await page.focus('[data-measure="distance"]');
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await pressed(), ["true", "false"]);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await pressed(), ["false", "false"]);
+
+  // element selectionne avant l'outil
+  await clickAt(await project(centers.get("lines:0")));
+  await page.waitForFunction(() => ADV.selected() === "lines:0", { timeout: 3000 });
+
+  // accrochage a 12 px
+  const p0 = await project([0, 0, 3]);
+  assert.deepEqual(await snap(p0[0] - 8, p0[1]), [0, 0, 3]);
+  assert.equal(await snap(p0[0] - 30, p0[1]), null);
+
+  // survol puis distance par vrais clics
+  await page.click('[data-measure="distance"]');
+  assert.equal(await title(), ui.html_page_distance);
+  assert.equal(await page.$eval("#props p", (el) => el.textContent), ui.html_page_measure_hint);
+  await page.mouse.move(view.left + p0[0] + 5, view.top + p0[1]);
+  near((await drawn()).circles[0], p0, "survol");
+  await clickNode([0, 0, 3]);
+  assert.equal(await page.$eval("#props p", (el) => el.textContent), ui.html_page_measure_hint);
+  await clickNode([4, 0, 3]);
+  assert.deepEqual(await rows(), table("4.00 m", "4.00 m", "0.00 m", "0.00 m"));
+  assert.deepEqual(await measurement(), { mode: "distance", points: [[0, 0, 3], [4, 0, 3]] });
+  let svg = await drawn();
+  assert.equal(svg.lines, 1);
+  assert.deepEqual(svg.texts, ["4.00 m"]);
+
+  // la cotation suit une orbite et le redimensionnement des volets
+  const cx = view.left + view.width / 2;
+  const cy = view.top + view.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 80, cy + 30, { steps: 4 });
+  await page.mouse.up();
+  assert.equal((await measurement()).points.length, 2, "glisser ne pose pas de point");
+  near((await drawn()).circles[0], await project([0, 0, 3]), "apres orbite");
+  const width = await page.$eval("#view canvas", (el) => el.width);
+  await page.$eval("#left", (el) => { el.style.width = "400px"; });
+  await page.waitForFunction((w) => document.querySelector("#view canvas").width !== w, { timeout: 3000 }, width);
+  near((await drawn()).circles[0], await project([0, 0, 3]), "apres redimensionnement");
+  await page.$eval("#left", (el) => { el.style.width = ""; });
+  await page.waitForFunction((w) => document.querySelector("#view canvas").width === w, { timeout: 3000 }, width);
+  await page.click('[data-view="iso"]');
+
+  // un clic apres une mesure terminee en commence une nouvelle
+  await clickNode([0, 0, 3]);
+  assert.equal((await measurement()).points.length, 1);
+  assert.equal((await drawn()).lines, 0);
+  await clickNode([4, 6, 3]);
+  assert.deepEqual(await rows(), table("7.21 m", "4.00 m", "6.00 m", "0.00 m"));
+
+  // clic sans noeud a portee : ignore, et pas de selection pendant l'outil
+  const before = await measurement();
+  await clickAt(await project(centers.get("lines:1")));
+  await new Promise((done) => setTimeout(done, 300));
+  assert.deepEqual(await measurement(), before);
+  assert.equal(await page.evaluate(() => ADV.selected()), "lines:0");
+
+  // Echap efface la mesure et rend le volet d'avant
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await measurement(), { mode: null, points: [] });
+  assert.equal(await page.$eval("#measure", (el) => el.childElementCount), 0);
+  assert.deepEqual(await pressed(), ["false", "false"]);
+  assert.equal(await title(), data.props["lines:0"].title);
+
+  // largeur de l'ouverture du surfacique
+  await page.click('[data-measure="distance"]');
+  await clickNode([8.5, 0, 0.5]);
+  await clickNode([9.5, 0, 0.5]);
+  assert.deepEqual(await rows(), table("1.00 m", "1.00 m", "0.00 m", "0.00 m"));
+
+  // meme noeud deux fois
+  await clickNode([4, 0, 3]);
+  await clickNode([4, 0, 3]);
+  assert.deepEqual(await rows(), table("0.00 m", "0.00 m", "0.00 m", "0.00 m"));
+  svg = await drawn();
+  assert.deepEqual(svg.texts, ["0.00 m"]);
+  assert.ok(!svg.html.includes("NaN") && !(await page.$eval("#props", (el) => el.textContent)).includes("NaN"));
+
+  // types et systemes masques : leurs noeuds ne s'accrochent plus
+  const snapAt = async (p) => snap(...(await project(p)));
+  await page.evaluate(() => ADV.setTypeVisible("lines", false));
+  assert.equal(await snapAt([0, 0, 3]), null);
+  assert.deepEqual(await snapAt([4, 0, 3]), [4, 0, 3], "noeud commun au surfacique visible");
+  await page.evaluate(() => ADV.setTypeVisible("planars", false));
+  assert.equal(await snapAt([4, 0, 3]), null);
+  await page.evaluate(() => ADV.setTypeVisible("lines", true));
+  await page.evaluate(() => ADV.setTypeVisible("planars", true));
+  await page.evaluate(() => ADV.setSystemChecked([0, 0], false));   // Niveau 1 : lines:0, lines:1 (aussi ailleurs)
+  assert.equal(await snapAt([0, 0, 3]), null);
+  assert.deepEqual(await snapAt([0, 3, 3]), [0, 3, 3]);
+  await page.evaluate(() => ADV.setSystemChecked([0, 0], true));
+  assert.deepEqual(await snapAt([0, 0, 3]), [0, 0, 3]);
+  assert.equal(await title(), ui.html_page_distance, "le volet garde la mesure");
+
+  await page.screenshot({ path: path.join(OUT, "mesure.png") });
+
+  // angle : A, B (noeud commun) et C ; passer de Distance a Angle efface la mesure
+  const angleTable = (...values) => values.map((v, k) => [[ui.html_page_angle, ui.html_page_side_1, ui.html_page_side_2][k], v]);
+  const A = [0, 0, 3];
+  const B = [4, 0, 3];
+  const C = [4, 3, 3];
+  assert.equal(payload.measure.angle.unit, "°");
+  assert.equal(payload.measure.angle.decimals, 2);
+  await page.click('[data-measure="angle"]');
+  assert.deepEqual(await measurement(), { mode: "angle", points: [] });
+  assert.equal(await title(), ui.html_page_angle);
+  assert.equal(await page.$eval("#props p", (el) => el.textContent), ui.html_page_measure_hint);
+  await clickNode(A);
+  await clickNode(B);
+  svg = await drawn();   // point intermediaire trace des le deuxieme clic : un trait
+  assert.equal(svg.lines, 1);
+  assert.deepEqual(svg.texts, []);
+  assert.equal(await page.$eval("#props p", (el) => el.textContent), ui.html_page_measure_hint);
+  await clickNode(C);
+  assert.deepEqual(await rows(), angleTable("90.00 °", "4.00 m", "3.00 m"));
+  assert.deepEqual(await measurement(), { mode: "angle", points: [A, B, C] });
+  svg = await drawn();
+  assert.equal(svg.lines, 2);
+  assert.deepEqual(svg.texts, ["90.00 °"]);
+  const [pa, pb, pc] = [await project(A), await project(B), await project(C)];
+  const [text] = await page.$$eval("#measure text", (list) => list.map((t) => [Number(t.getAttribute("x")), Number(t.getAttribute("y"))]));
+  assert.ok(Math.hypot(text[0] - pb[0], text[1] - pb[1]) < 60, "la valeur est pres du sommet");
+  const ends = await page.$$eval("#measure line", (list) => list.map((l) => ["x1", "y1", "x2", "y2"].map((n) => Number(l.getAttribute(n)))));
+  near(ends[0].slice(0, 2), pb, "trait 1 part de B");
+  near(ends[1].slice(0, 2), pb, "trait 2 part de B");
+  const far = [ends[0].slice(2), ends[1].slice(2)];
+  assert.ok((Math.hypot(far[0][0] - pa[0], far[0][1] - pa[1]) <= 1 && Math.hypot(far[1][0] - pc[0], far[1][1] - pc[1]) <= 1)
+    || (Math.hypot(far[1][0] - pa[0], far[1][1] - pa[1]) <= 1 && Math.hypot(far[0][0] - pc[0], far[0][1] - pc[1]) <= 1), "traits vers A et C");
+  await page.screenshot({ path: path.join(OUT, "angle.png") });
+  // un clic apres une mesure terminee en commence une nouvelle
+  await clickNode(A);
+  assert.equal((await measurement()).points.length, 1);
+  assert.equal((await drawn()).lines, 0);
+  // Distance puis Angle : la mesure est effacee
+  await page.click('[data-measure="distance"]');
+  await clickNode(A);
+  await page.click('[data-measure="angle"]');
+  assert.deepEqual(await measurement(), { mode: "angle", points: [] });
+  assert.equal(await page.$eval("#measure", (el) => el.childElementCount), 0);
+  // deux clics sur le meme noeud : cote nul, angle "-", jamais de NaN
+  await clickNode(A);
+  await clickNode(B);
+  await clickNode(B);
+  assert.deepEqual(await rows(), angleTable("-", "4.00 m", "0.00 m"));
+  svg = await drawn();
+  assert.deepEqual(svg.texts, ["-"]);
+  assert.ok(!svg.html.includes("NaN") && !(await page.$eval("#props", (el) => el.textContent)).includes("NaN"));
+  // Echap quitte
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await measurement(), { mode: null, points: [] });
+  assert.deepEqual(await pressed(), ["false", "false"]);
+  assert.equal(await page.$eval("#props p", (el) => el.textContent), ui.html_page_no_selection);   // la selection est tombee au masquage
+  assert.deepEqual(errors, []);
+  await page.close();
+
+  // angle en radians : unite et decimales de la page
+  payload.measure.angle = { unit: "rad", factor: 1, decimals: 3 };
+  const rad = await browser.newPage();
+  rad.on("pageerror", (error) => errors.push(error.message));
+  await rad.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1.5 });
+  await rad.goto(pathToFileURL(writeCopy(file, "mesure_rad.html", payload)).href);
+  await rad.evaluate(() => window.ADV.ready);
+  await rad.click('[data-view="iso"]');
+  await rad.click('[data-measure="angle"]');
+  const radBox = await rad.$eval("#view", (el) => el.getBoundingClientRect().toJSON());
+  for (const p of [A, B, C]) {
+    const [x, y] = await rad.evaluate((q) => ADV.project(q), p);
+    await rad.mouse.click(radBox.left + x, radBox.top + y);
+  }
+  assert.deepEqual(await rad.$$eval("#measure text", (list) => list.map((t) => t.textContent)), ["1.571 rad"]);
+  assert.equal(await rad.$eval("#props td:last-child", (el) => el.textContent), "1.571 rad");
+  assert.deepEqual(errors, []);
+  await rad.close();
+  console.log("check OK : mesures de distance et d'angle");
+}
+
+// Mesure et camera : vue de face parallele, survol apres la molette, point passe derriere la camera.
+async function checkMeasureCamera(browser, file) {
+  const { payload } = readPage(file);
+  const errors = [];
+  const open = async (name, parallel) => {
+    payload.camera.parallel = parallel;
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1.5 });
+    await page.goto(pathToFileURL(writeCopy(file, name, payload)).href);
+    await page.evaluate(() => window.ADV.ready);
+    return [page, await page.$eval("#view", (el) => el.getBoundingClientRect().toJSON())];
+  };
+  const near = (a, b, label) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) <= 1, `${label} : ${a} au lieu de ${b}`);
+  const drawn = (page) => page.$eval("#measure", (el) => {
+    const at = (c) => [Number(c.getAttribute("cx")), Number(c.getAttribute("cy"))];
+    return {
+      lines: el.querySelectorAll("line").length, texts: el.querySelectorAll("text").length,
+      points: [...el.querySelectorAll("circle.point")].map(at), hover: [...el.querySelectorAll("circle:not(.point)")].map(at),
+      html: el.outerHTML,
+    };
+  });
+
+  // vue de face, projection parallele : les barres (0, 3i, 3)-(4, 3i, 3) se superposent, le cadre avant (y = 0) s'accroche
+  let [page, view] = await open("face.html", true);
+  await page.click('[data-view="front"]');
+  await page.click('[data-measure="distance"]');
+  for (const p of [[0, 0, 3], [4, 0, 3]]) {
+    const [x, y] = await page.evaluate((q) => ADV.project(q), p);
+    assert.deepEqual(await page.evaluate((a, b) => ADV.snap(a, b), x + 2, y + 2), p, "noeud avant");
+    await page.mouse.click(view.left + x + 2, view.top + y + 2);
+  }
+  assert.deepEqual(await page.evaluate(() => ADV.measurement()), { mode: "distance", points: [[0, 0, 3], [4, 0, 3]] });
+  assert.equal(await page.$eval("#props td:last-child", (el) => el.textContent), "4.00 m");
+  await page.close();
+
+  // perspective, iso : distance de A a B, survol de H
+  [page, view] = await open("derriere.html", false);
+  await page.click('[data-view="iso"]');
+  await page.click('[data-measure="distance"]');
+  const project = (p) => page.evaluate((q) => ADV.project(q), p);
+  const A = [4, 0, 3];
+  const B = [0, 6, 3];
+  const H = [0, 0, 3];
+  for (const p of [A, B]) {
+    const [x, y] = await project(p);
+    await page.mouse.click(view.left + x, view.top + y);
+  }
+  assert.deepEqual(await page.evaluate(() => ADV.measurement()), { mode: "distance", points: [A, B] });
+  const h = await project(H);
+  const cursor = [h[0] + 5, h[1]];
+  await page.mouse.move(view.left + cursor[0], view.top + cursor[1]);
+  near((await drawn(page)).hover[0], h, "survol");
+
+  // molette sous un pointeur immobile : le survol suit le noeud sous le curseur, pas l'ancien
+  for (let i = 0; i < 3; i++) await page.mouse.wheel({ deltaY: -100 });
+  await new Promise((done) => setTimeout(done, 200));
+  const moved = await project(H);
+  assert.ok(Math.hypot(moved[0] - h[0], moved[1] - h[1]) > 20, "H doit s'eloigner du curseur pour que le controle porte");
+  const target = await page.evaluate((a, b) => ADV.snap(a, b), ...cursor);
+  const hover = (await drawn(page)).hover;
+  if (target) near(hover[0], await project(target), "survol apres molette");
+  else assert.deepEqual(hover, [], "survol perime");
+
+  // zoom jusqu'a passer A derriere la camera : ni trait ni texte de travers, B seul, jamais de NaN
+  const depth = (p) => page.evaluate((q) => {
+    const c = ADV.camera();
+    return q.reduce((s, v, k) => s + (v - c.position[k]) * (c.focalPoint[k] - c.position[k]), 0);
+  }, p);
+  for (let n = 0; n < 80 && (await depth(A)) > 0; n++) await page.mouse.wheel({ deltaY: -100 });
+  await new Promise((done) => setTimeout(done, 200));
+  assert.ok((await depth(A)) < 0 && (await depth(B)) > 0, "A derriere la camera, B devant");
+  const svg = await drawn(page);
+  assert.ok(!svg.html.includes("NaN"), svg.html);
+  assert.equal(svg.lines, 0);
+  assert.equal(svg.texts, 0);
+  assert.equal(svg.points.length, 1);
+  near(svg.points[0], await project(B), "B");
+  assert.equal(await page.$eval("#props td:last-child", (el) => el.textContent), "7.21 m", "le volet garde la valeur");
+  await page.screenshot({ path: path.join(OUT, "derriere.png") });
+  await page.close();
+  assert.deepEqual(errors, []);
+  console.log("check OK : mesure et camera (face parallele, survol, point derriere la camera)");
+}
+
+// Accrochage sur 60 000 noeuds : une projection composite par appel, moins de 15 ms en moyenne.
+async function checkSnapSpeed(browser, file) {
+  const { payload, data } = readPage(file);
+  const count = 60000;
+  const size = [12, 8, 3];
+  payload.nodes = {
+    points: pack(Float64Array.from({ length: count * 3 }, (_, i) => Math.random() * size[i % 3])),
+    links: pack(Int32Array.from({ length: count * 2 }, (_, i) => (i % 2 ? 0 : i / 2))),
+  };
+  data.nodeKeys = ["lines:0"];
+  payload.data.b64 = zlib.gzipSync(JSON.stringify(data)).toString("base64");
+  const copy = writeCopy(file, "accrochage.html", payload);
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1.5 });
+  await page.goto(pathToFileURL(copy).href);
+  await page.evaluate(() => window.ADV.ready);
+  const { ms, found } = await page.evaluate(() => {
+    const r = document.getElementById("view").getBoundingClientRect();
+    let hits = 0;
+    const start = performance.now();
+    for (let i = 0; i < 100; i++) if (ADV.snap(Math.random() * r.width, Math.random() * r.height)) hits++;
+    return { ms: (performance.now() - start) / 100, found: hits };
+  });
+  assert.ok(found > 0, "aucun noeud accroche");
+  assert.ok(ms < 15, `accrochage : ${ms.toFixed(2)} ms`);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(`check OK : accrochage ${ms.toFixed(2)} ms sur ${count} noeuds`);
+}
+
 async function main() {
   await checkLogic();
   const files = process.argv[2] ? [process.argv[2]] : MODES.map(makeFixture);
@@ -527,6 +925,9 @@ async function main() {
     await checkCorrupted(browser, files[0]);
     await checkTree(browser, files[0]);
     for (const parallel of [true, false]) await checkCamera(browser, files[0], parallel);
+    await checkMeasure(browser, files[0]);
+    await checkMeasureCamera(browser, files[0]);
+    await checkSnapSpeed(browser, files[0]);
   } finally {
     await browser.close();
   }
