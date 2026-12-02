@@ -485,3 +485,84 @@ def test_failed_write_keeps_the_old_file_and_no_temp(tmp_path, monkeypatch):
     html_export.write_atomic(str(target), "nouveau")
     assert target.read_text(encoding="utf-8") == "nouveau"
     assert sorted(tmp_path.iterdir()) == [target, user_tmp] and user_tmp.read_bytes() == b"a garder"
+
+
+class _Clip:
+    def __init__(self, box=None):
+        self.box = box
+
+    def accepts_point(self, point):
+        return self.box is None or all(lo <= c <= hi for c, lo, hi in zip(point, self.box[::2], self.box[1::2]))
+
+
+def _nodes_viewer(box=None, **model):
+    w = VTKViewerWidget.__new__(VTKViewerWidget)
+    w._model_data = {"lines": [], "planars": [], "load_areas": [], "punctual_supports": [],
+                     "linear_supports": [], "planar_supports": [], **model}
+    w._clip = _Clip(box)
+    return w
+
+
+def _node_set(nodes):
+    return {tuple(np.round(p, 6)) for p in nodes["points"]}
+
+
+def test_nodes_of_every_role_including_opening_vertices():
+    w = _nodes_viewer(
+        lines=[((0, 0, 0), (1, 0, 0))],
+        planars=[{"outer": _square(10, 14), "openings": [_hole(10)]}],
+        load_areas=[{"outer": [(30, 0, 0), (31, 0, 0), (31, 1, 0)]}],
+        punctual_supports=[(40, 0, 0)],
+        linear_supports=[((50, 0, 0), (51, 0, 0))],
+        planar_supports=[{"outer": [(60, 0, 0), (61, 0, 0), (61, 1, 0)]}],
+    )
+    present = {("lines", 0), ("planars", 0), ("load_areas", 0), ("support_punctual", 0),
+               ("support_linear", 0), ("support_planar", 0)}
+    nodes = html_export.collect_nodes(w, present)
+    assert nodes["points"].dtype == np.float64 and nodes["points"].shape == (2 + 8 + 3 + 1 + 2 + 3, 3)
+    expected = {(0, 0, 0), (1, 0, 0), (40, 0, 0), (50, 0, 0), (51, 0, 0), (30, 0, 0), (31, 1, 0),
+                (60, 0, 0), (61, 1, 0), (10, 0, 4), (14, 0, 0), (11, 0, 1), (12, 0, 2)}
+    assert expected <= _node_set(nodes)
+    assert nodes["keys"] == sorted(html_export._key(r, i) for r, i in present)
+
+
+def test_shared_nodes_are_merged_within_one_millimeter():
+    def build(dx):
+        w = _nodes_viewer(lines=[((0, 0, 0), (1, 0, 0)), ((1 + dx, 0, 0), (2, 0, 0))])
+        return html_export.collect_nodes(w, {("lines", 0), ("lines", 1)})
+
+    near = build(0.0004)
+    assert len(near["points"]) == 3
+    shared = next(i for i, p in enumerate(near["points"]) if abs(p[0] - 1) < 0.01)
+    assert (near["links"][:, 0] == shared).sum() == 2
+    assert len(build(0.01)["points"]) == 4
+
+
+def test_only_present_elements_have_nodes():
+    w = _nodes_viewer(lines=[((0, 0, 0), (1, 0, 0)), ((5, 0, 0), (6, 0, 0))])
+    nodes = html_export.collect_nodes(w, {("lines", 0)})
+    assert nodes["keys"] == ["lines:0"]
+    assert _node_set(nodes) == {(0, 0, 0), (1, 0, 0)}
+
+
+def test_nodes_outside_the_clip_box_are_dropped():
+    w = _nodes_viewer(box=[0, 10, 0, 10, 0, 10],
+                      lines=[((5, 5, 5), (15, 5, 5)), ((20, 0, 0), (21, 0, 0))])
+    nodes = html_export.collect_nodes(w, {("lines", 0), ("lines", 1)})
+    assert nodes["keys"] == ["lines:0"]
+    assert _node_set(nodes) == {(5, 5, 5)}
+
+
+def test_links_and_keys_are_consistent():
+    w = _nodes_viewer(lines=[((0, 0, 0), (1, 0, 0)), ((1, 0, 0), (2, 0, 0))], punctual_supports=[(1, 0, 0)])
+    nodes = html_export.collect_nodes(w, {("support_punctual", 0), ("lines", 1), ("lines", 0)})
+    links, n = nodes["links"], len(nodes["points"])
+    assert links.dtype == np.int32 and links.shape[1] == 2
+    assert set(links[:, 1]) <= set(range(len(nodes["keys"])))
+    assert set(links[:, 0]) == set(range(n))
+    assert nodes["keys"] == sorted(nodes["keys"])
+
+
+def test_no_present_item_gives_empty_arrays():
+    nodes = html_export.collect_nodes(_nodes_viewer(lines=[((0, 0, 0), (1, 0, 0))]), set())
+    assert nodes["points"].shape == (0, 3) and nodes["links"].shape == (0, 2) and nodes["keys"] == []

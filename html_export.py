@@ -309,6 +309,47 @@ def present_items(scene: list[dict]) -> set[tuple[str, int]]:
     return {(entry["role"], int(i)) for entry in scene for i in np.unique(entry["element_index"])}
 
 
+_NODE_LISTS = {
+    "lines": "lines", "planars": "planars", "load_areas": "load_areas", "support_punctual": "punctual_supports",
+    "support_linear": "linear_supports", "support_planar": "planar_supports",
+}
+
+
+def _element_nodes(role, element):
+    if role == "support_punctual":
+        return [element]
+    if role in ("lines", "support_linear"):
+        return list(element)
+    nodes = list(element["outer"])
+    for loop in element.get("openings") or []:
+        nodes += loop
+    return nodes
+
+
+def collect_nodes(viewer, present: set[tuple[str, int]]) -> dict:
+    """Noeuds des elements presents, hors boite de coupe, fusionnes a 1 mm ; links = (noeud, index dans keys)."""
+    cells, points, keys, links = {}, [], [], []
+    for role, index in sorted(present):
+        found = set()
+        for point in _element_nodes(role, viewer._model_data[_NODE_LISTS[role]][index]):
+            if not viewer._clip.accepts_point(point):
+                continue
+            # shortcut: deux noeuds de part et d'autre d'une frontiere de cellule ne fusionnent pas, acceptable a 1 mm
+            cell = tuple(round(float(c) / 1e-3) for c in point)
+            if cell not in cells:
+                cells[cell] = len(points)
+                points.append([float(c) for c in point])
+            found.add(cells[cell])
+        if found:
+            links += [(node, len(keys)) for node in sorted(found)]
+            keys.append(_key(role, index))
+    return {
+        "points": np.array(points, dtype=np.float64).reshape(-1, 3),
+        "links": np.array(links, dtype=np.int32).reshape(-1, 2),
+        "keys": keys,
+    }
+
+
 def exportable_selection(scene: list[dict], selected_items: list[dict]) -> set[tuple[str, int]]:
     """Elements selectionnes presents dans la scene, roles ramenes a ceux de la scene."""
     aliases = {alias: "lines" for alias in VTKViewerWidget._LINE_ROLE_ALIASES}
