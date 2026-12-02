@@ -24,6 +24,7 @@ Visualiseur 3D pour les modèles Advance Design.
   - Contenu : le modèle tel qu'affiché, ou la sélection après confirmation (sans les charges, résultats, grille ni maillage ; les parois affichées sont exportées)
   - Navigation identique au viewer (orbite contrainte), boutons de vue avec les mêmes icônes
   - Propriétés au clic, masquage par type et par système (arborescence repliable), volets redimensionnables
+  - Mesures de distance et d'angle entre nœuds (accrochage aux nœuds des éléments exportés), cotation dans la vue, valeurs dans les unités du viewer
 - Filtrage / Isolation des élements
 - Enregistrement au format .PNG (HD, Full HD, QHD, 4K ou multiplicateur de la taille de la vue)
 - Arborescence des systèmes structuraux, avec sélection/isolation par système

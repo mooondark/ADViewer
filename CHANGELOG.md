@@ -2,6 +2,14 @@
 
 **⚠ La version minimale de l'API est 1.27.1 (version 2027.1) pour utiliser le viewer**
 
+## À paraître
+
+### FR
+- Page HTML : mesure d'une distance entre deux nœuds (dX, dY, dZ) et d'un angle entre trois nœuds, avec accrochage aux nœuds des éléments exportés (dont les ouvertures).
+
+### EN
+- HTML page: measurement of a distance between two nodes (dX, dY, dZ) and of an angle between three nodes, with snapping to the nodes of exported elements (including openings).
+
 ## 2.27
 
 ### FR
