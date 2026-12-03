@@ -16,10 +16,11 @@ Il peut être importé par tous les autres modules.
       dans le module appelant.
 """
 
+import base64
 import os
 import sys
 import ctypes
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QFont, QFontDatabase, QIcon
 
 
 # ======================================================================
@@ -70,7 +71,9 @@ def resource_path(relative_path):
     return os.path.join(base_path, relative_path)
 
 
-_FONTS_DIR = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+FONT_FAMILY = "Be Vietnam Pro"
+FONT_FILES = ("BeVietnamPro-Regular.ttf", "BeVietnamPro-Bold.ttf")
+_FONTS_DIR = resource_path("font")
 
 
 def write_ini_atomic(cfg, path):
@@ -86,13 +89,40 @@ def write_ini_atomic(cfg, path):
 
 
 def apply_vtk_font(text_prop):
-    """Segoe UI (fichier systeme, non embarque) pour les textes VTK ; Arial si absent."""
-    path = os.path.join(_FONTS_DIR, "segoeuib.ttf" if text_prop.GetBold() else "segoeui.ttf")
+    """Police embarquee pour les textes VTK ; Arial si le fichier est absent."""
+    path = os.path.join(_FONTS_DIR, FONT_FILES[1 if text_prop.GetBold() else 0])
     if os.path.isfile(path):
         text_prop.SetFontFamily(4)  # VTK_FONT_FILE (constante non exposee par vtkmodules)
-        text_prop.SetFontFile(path)
+        # VTK ne lit pas un chemin accentue passe en str : octets dans la page de code Windows.
+        # shortcut: pas de grec ni de cyrillique dans cette police ; ajouter un secours VTK si des noms en contiennent
+        text_prop.SetFontFile(path if path.isascii() else path.encode("mbcs", "replace"))
     else:
         text_prop.SetFontFamilyToArial()
+
+
+def register_app_fonts():
+    """Rend la police embarquee disponible a Qt et QML ; Segoe UI a la place si aucun fichier ne se charge."""
+    paths = [os.path.join(_FONTS_DIR, name) for name in FONT_FILES]
+    loaded = [QFontDatabase.addApplicationFont(p) for p in paths if os.path.isfile(p)]
+    if all(font_id < 0 for font_id in loaded):
+        QFont.insertSubstitution(FONT_FAMILY, "Segoe UI")
+
+
+def font_face_css():
+    """Regles @font-face des fichiers presents, en base64, pour des pages HTML autonomes."""
+    rules = []
+    for name, weight in zip(FONT_FILES, (400, 700)):
+        path = os.path.join(_FONTS_DIR, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                data = base64.b64encode(f.read()).decode("ascii")
+            rules.append(f'@font-face{{font-family:"{FONT_FAMILY}";font-weight:{weight};'
+                         f'src:url(data:font/ttf;base64,{data}) format("truetype")}}')
+    if not rules:
+        return ""
+    # Mention exigee par la licence OFL quand la police est redistribuee dans un fichier.
+    return ("/* Be Vietnam Pro - Copyright 2021 The Be Vietnam Pro Project Authors - SIL Open Font License 1.1 */\n"
+            + "\n".join(rules))
 
 
 def load_app_icon(*candidates):

@@ -310,6 +310,8 @@ def test_export_html_table_escapes_cells(tmp_path):
     assert text.startswith("<!DOCTYPE html>") and "<table>" in text and "</html>" in text
     assert text.count("<th>") == 6 and text.count("<tr>") == 2
     assert tr_ui("mc_kind_duplicate") in text and "&lt;b&gt;&amp;" in text and "<b>&" not in text
+    assert text.count("@font-face") == 2
+    assert 'font-family:"Be Vietnam Pro",Segoe UI,Arial,sans-serif' in text
 
 
 def test_export_filter_order_and_suffix_from_selected_filter():

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 import display_units as du
 import model_check as mc
-from viewer_config import tr_ui
+from viewer_config import font_face_css, tr_ui
 
 ENGINE_KEYS = (
     "lines", "line_eids", "line_properties", "planars", "planar_eids", "planar_properties",
@@ -147,7 +147,7 @@ def md_cell(text):
 
 
 _HTML_STYLE = (
-    "body{font-family:Segoe UI,Arial,sans-serif;margin:24px}"
+    'body{font-family:"Be Vietnam Pro",Segoe UI,Arial,sans-serif;margin:24px}'
     "table{border-collapse:collapse}"
     "th,td{border:1px solid #bbb;padding:4px 10px;text-align:left}"
     "th{background:#eee}"
@@ -159,7 +159,7 @@ def export_html(cells, path):
     head = "".join(f"<th>{html.escape(h)}</th>" for h in _headers())
     body = "\n".join("<tr>" + "".join(f"<td>{html.escape(c)}</td>" for c in row) + "</tr>" for row in cells)
     page = (f"<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>{title}</title>"
-            f"<style>{_HTML_STYLE}</style></head><body>\n<h1>{title}</h1>\n"
+            f"<style>{font_face_css()}{_HTML_STYLE}</style></head><body>\n<h1>{title}</h1>\n"
             f"<table>\n<tr>{head}</tr>\n{body}\n</table>\n</body></html>\n")
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(page)
