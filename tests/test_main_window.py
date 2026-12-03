@@ -16,6 +16,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import ad_model_data
 import main_window as mw
 from viewer_config import tr_ui
+from PySide6.QtQuick import QQuickItem
+from PySide6.QtQuickWidgets import QQuickWidget
+from PySide6.QtWidgets import QApplication
+from viewer_config import register_app_fonts
 
 
 def _new_window(tmp_path):
@@ -643,3 +647,20 @@ def test_html_page_view_buttons_get_the_viewer_icons_of_the_current_theme(window
         by_theme[theme] = urls
     assert all(by_theme["light"][name] != by_theme["dark"][name] for name in by_theme["light"])
 
+
+
+def test_every_ribbon_tab_fits_a_1280_pixel_wide_window(window):
+    """1280 px : largeur logique d'un ecran 1920 a 150 %. Ruban de 1264 px, marges de 6 px."""
+    register_app_fonts()
+    widget = window.findChildren(QQuickWidget)[0]
+    root = widget.rootObject()
+    body = root.findChild(QQuickItem, "body")
+    widths = {}
+    for index, tab in enumerate(widget.bridge.model):
+        root.setProperty("cur", index)
+        for _ in range(3):
+            QApplication.processEvents()
+        body.ensurePolished()
+        widths[tab["title"]] = body.implicitWidth()
+    root.setProperty("cur", 0)
+    assert {title: w for title, w in widths.items() if w > 1252} == {}

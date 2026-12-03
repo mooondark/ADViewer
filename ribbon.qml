@@ -36,14 +36,15 @@ Rectangle {
         }
 
         Row {
+            objectName: "body"
             height: parent.height - 28
             spacing: 0
             Repeater {
                 model: bridge.model[root.cur].groups
                 delegate: Row {
                     height: parent.height
-                    spacing: 8
-                    leftPadding: index > 0 ? 8 : 0
+                    spacing: 4
+                    leftPadding: index > 0 ? 4 : 0
                     Rectangle {
                         visible: index > 0
                         width: 1; height: parent.height - 4
@@ -61,7 +62,7 @@ Rectangle {
                                     property bool isCheck: !!modelData.check
                                     property bool isRadios: !!modelData.radios
                                     property bool plain: !isSlider && !isCheck && !isRadios
-                                    width: isSlider ? 170 : (isRadios ? modelData.w : isCheck ? chkText.implicitWidth + 44 : Math.max(54, Math.min(lblM.width, 80) + 14))
+                                    width: isSlider ? 170 : (isRadios ? modelData.w : isCheck ? chkText.implicitWidth + 44 : Math.max(54, Math.min(lblM.width, 80) + 10))
                                     height: 70
                                     TextMetrics { id: lblM; text: !cell.plain ? "" : modelData.label; font.family: "Be Vietnam Pro"; font.pixelSize: 12 }
 
