@@ -128,11 +128,11 @@ def test_a_started_export_is_announced_and_connected(monkeypatch, tmp_path, type
     worker = seen["factory"].return_value
     assert seen["factory"].call_args.args[1]["host"] == expected
     assert _logged(host)[0] == (tr_ui("export_ifc_scope_full"), "info")
-    host._set_analysis_results_output_message.assert_called_once_with(tr_ui("export_ifc_running"))
     worker.log.connect.assert_called_once_with(host.log)
     worker.error.connect.assert_called_once_with(host._on_ifc_export_error)
     worker.success.connect.call_args.args[0]()
     host._on_ifc_export_success.assert_called_once_with("out.ifc")
+    host._set_analysis_results_output_message.assert_not_called()
     worker.start.assert_called_once_with()
 
 

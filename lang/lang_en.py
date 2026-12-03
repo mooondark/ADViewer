@@ -481,7 +481,6 @@ MSG_UI = {
     "export_ifc_no_project": "No project available for IFC export.",
     "export_ifc_module_missing": "The external module ad_ifc_exporter.py could not be found.",
     "export_ifc_success": "IFC export complete: {path}",
-    "export_ifc_running": "IFC export in progress...",
     "export_ifc_scope_selection": "IFC export limited to the selection ({count} element(s)).",
     "export_ifc_scope_full": "IFC export of the full model.",
     "export_ifc_failed": "IFC export failed: {details}",

@@ -4,10 +4,12 @@
 import os
 
 from PySide6.QtCore import QEvent, QObject, Property, Signal, Slot, QUrl
-from PySide6.QtGui import QAction, QColor
+from PySide6.QtGui import QAction, QColor, QFont, QFontMetricsF
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QSlider
+
+from viewer_config import FONT_FAMILY
 
 
 class _IconProvider(QQuickImageProvider):
@@ -48,8 +50,11 @@ class RibbonBridge(QObject):
             for lab, act in btn:
                 act.changed.connect(self.refresh_icons)
                 opts.append({"id": self._register(act), "label": lab})
-            # shortcut: largeur estimee au nombre de caracteres, a mesurer si la police change
-            return {"radios": opts, "w": 36 + 6.5 * max(len(o["label"]) for o in opts)}
+            font = QFont(FONT_FAMILY)
+            font.setPixelSize(12)  # comme le texte des radios dans ribbon.qml
+            metrics = QFontMetricsF(font)
+            # texte a x=32, puis 6 px de marge : au-dela, l'onglet Parametres ne tient plus a 1280 px
+            return {"radios": opts, "w": 38 + max(metrics.horizontalAdvance(o["label"]) for o in opts)}
         key = self._register(btn)
         if isinstance(btn, QAction):
             btn.changed.connect(self.refresh_icons)

@@ -5790,28 +5790,21 @@ class MainWindow(QMainWindow):
         self.log(_ifc_scope_message(selection_eids), "info")
         self.log(tr_log("ifc_export_module_version", version=getattr(ad_ifc_exporter, "VERSION", "?")), "info")
         self.log(tr_log("ifc_export_started", path=out_path), "info")
-        self._set_analysis_results_output_message(tr_ui("export_ifc_running"))
 
         export_fn, kwargs = _ifc_export_job(reuse, session, fto_path, _field_text(self.host_edit), out_path, selection_eids)
         self._ifc_worker = IfcExportWorker(export_fn, kwargs)
         self._ifc_worker.log.connect(self.log)
         self._ifc_worker.success.connect(lambda: self._on_ifc_export_success(out_path))
         self._ifc_worker.error.connect(self._on_ifc_export_error)
-        self._ifc_worker.version_refused.connect(self._on_ifc_version_refused)
+        self._ifc_worker.version_refused.connect(self._on_api_version_refused)
         self._ifc_worker.start()
 
     def _on_ifc_export_success(self, out_path):
         success_message = tr_ui("export_ifc_success", path=normalize_windows_path(out_path))
-        self._set_analysis_results_output_message(success_message)
         QMessageBox.information(self, tr_ui("export_ifc_title"), success_message)
-
-    def _on_ifc_version_refused(self, message: str):
-        self._set_analysis_results_output_message(message)
-        self._on_api_version_refused(message)
 
     def _on_ifc_export_error(self, details):
         self.log(tr_log("ifc_export_failed", details=details), "error")
-        self._set_analysis_results_output_message(tr_ui("export_ifc_failed", details=details))
         QMessageBox.critical(self, tr_ui("export_ifc_title"), tr_ui("export_ifc_failed", details=details))
 
     def export_html_from_viewer(self):
@@ -5860,7 +5853,6 @@ class MainWindow(QMainWindow):
             if self.current_model_data is not model_data:
                 message = tr_ui("export_html_model_changed")
                 self.log(message, "warn")
-                self._set_analysis_results_output_message(message)
                 QMessageBox.warning(self, title, message)
                 return
             self.log(tr_ui("export_html_scope_selection", count=len(chosen)) if limit
@@ -5887,13 +5879,11 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             message = tr_ui("export_html_failed", details=str(exc) or type(exc).__name__)
             self.log(message, "error")
-            self._set_analysis_results_output_message(message)
             QMessageBox.critical(self, title, message)
             return
 
         message = tr_ui("export_html_success", path=normalize_windows_path(out_path))
         self.log(message, "info")
-        self._set_analysis_results_output_message(message)
         QMessageBox.information(self, title, message)
 
     def apply_analysis_results(self):

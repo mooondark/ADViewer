@@ -165,7 +165,7 @@ def test_success_writes_the_bundled_page_and_reports_it(monkeypatch):
     message = tr_ui("export_html_success", path=r"C:\x\out.html")
     assert seen["information"] == [message] and seen["critical"] == []
     assert (message, "info") in _logged(host)
-    host._set_analysis_results_output_message.assert_called_once_with(message)
+    host._set_analysis_results_output_message.assert_not_called()
     assert seen["cursor"] == ["wait", "restore", "save", "wait", "restore", "information"]
 
 
@@ -173,7 +173,7 @@ def _assert_failure(host, seen, details):
     message = tr_ui("export_html_failed", details=details)
     assert seen["critical"] == [message] and seen["information"] == []
     assert (message, "error") in _logged(host)
-    host._set_analysis_results_output_message.assert_called_once_with(message)
+    host._set_analysis_results_output_message.assert_not_called()
 
 
 def test_write_failure_reports_and_restores_the_cursor(monkeypatch):
@@ -211,7 +211,7 @@ def test_a_model_loaded_during_a_dialog_cancels_the_export(monkeypatch, dialog):
     assert not seen["build_payload"].called and not seen["write_atomic"].called
     assert seen["warning"] == [message] and seen["information"] == [] and seen["critical"] == []
     assert _logged(host) == [(message, "warn")]
-    host._set_analysis_results_output_message.assert_called_once_with(message)
+    host._set_analysis_results_output_message.assert_not_called()
     assert seen["cursor"] == ["wait", "restore", "question", "wait", "restore", "save", "warning"]
 
 

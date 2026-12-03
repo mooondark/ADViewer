@@ -7,10 +7,16 @@
 ### FR
 - Page HTML : mesure d'une distance entre deux nœuds (dX, dY, dZ) et d'un angle entre trois nœuds, avec accrochage aux nœuds des éléments exportés (dont les ouvertures).
 - Police Be Vietnam Pro intégrée (interface, vue 3D, exports HTML), sans installation sur la machine. Compilation : ajouter `--add-data "font;font"`.
+- Correction : les messages des exports HTML et IFC ne s'affichent plus dans l'onglet Résultats (Journal et boîte de dialogue seulement).
+- Paramètres de détection : champs alignés d'un groupe à l'autre, valeurs justifiées à droite, cases à cocher alignées à droite.
+- Ruban : la largeur des boutons radio suit le texte (« Sombre » ne dépasse plus de sa zone).
 
 ### EN
 - HTML page: measurement of a distance between two nodes (dX, dY, dZ) and of an angle between three nodes, with snapping to the nodes of exported elements (including openings).
 - Be Vietnam Pro font bundled (interface, 3D view, HTML exports), no installation needed on the machine. Build: add `--add-data "font;font"`.
+- Fix: HTML and IFC export messages no longer appear in the Results tab (Log and dialog only).
+- Detection settings dialog: fields aligned across groups, values right-justified, checkboxes aligned on the right.
+- Ribbon: radio button width follows the label ("Sombre" no longer overflows its area).
 
 ## 2.27
 

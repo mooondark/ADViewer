@@ -6,11 +6,13 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import pytest
 from PySide6.QtCore import QEvent, QSize
-from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QPixmap
+from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QFontMetricsF, QIcon, QPixmap
 from PySide6.QtWidgets import QApplication, QPushButton, QSlider
 
 from ribbon import RibbonBridge, _IconProvider
+from viewer_config import FONT_FAMILY, register_app_fonts
 
 _app = QApplication.instance() or QApplication([])
 
@@ -137,3 +139,15 @@ def test_event_filter_watches_enabled_and_tooltip_changes_but_never_swallows_eve
         rev = bridge.rev
         assert bridge.eventFilter(button, QEvent(kind)) is False
         assert (bridge.rev > rev) is refreshes
+
+
+@pytest.mark.parametrize("label", ["Sombre", "Orthogonale", "En bas à gauche", "WWWWWW"])
+def test_a_radio_cell_is_wide_enough_for_its_label(label):
+    register_app_fonts()
+    parent = QPushButton()
+    act = QAction(label, parent, checkable=True)
+    item = RibbonBridge([("tab", [("group", [("", [(label, act)], "radios")])])]).model[0]["groups"][0]["items"][0]
+    font = QFont(FONT_FAMILY)
+    font.setPixelSize(12)
+    text = QFontMetricsF(font).horizontalAdvance(label)
+    assert item["w"] >= 32 + text + 6   # texte a x=32 dans ribbon.qml, puis 6 px de marge

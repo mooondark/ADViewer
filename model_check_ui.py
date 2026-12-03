@@ -326,6 +326,7 @@ class ModelCheckSettingsDialog(QDialog):
         layout = QVBoxLayout(self)
         body = QWidget()
         body_layout = QVBoxLayout(body)
+        labels = []
         for group_key, params in _GROUPS:
             box = QGroupBox(tr_ui(group_key))
             form = QFormLayout(box)
@@ -346,8 +347,22 @@ class ModelCheckSettingsDialog(QDialog):
                         widget.setSuffix(" " + du.unit(_UNIT_KIND[kind][0]))
                 self._widgets[name] = widget
                 self._kinds[name] = kind
-                form.addRow(tr_ui("mc_param_" + name), widget)
+                labels.append(QLabel(tr_ui("mc_param_" + name)))
+                if kind == "bool":
+                    field = QHBoxLayout()
+                    field.addStretch(1)
+                    field.addWidget(widget)
+                else:
+                    widget.setAlignment(Qt.AlignRight)
+                    field = widget
+                form.addRow(labels[-1], field)
             body_layout.addWidget(box)
+        # Meme largeur de libelle dans tous les groupes : les champs s'alignent d'un groupe a l'autre.
+        for label in labels:
+            label.ensurePolished()
+        widest = max(label.sizeHint().width() for label in labels)
+        for label in labels:
+            label.setMinimumWidth(widest)
         body_layout.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)

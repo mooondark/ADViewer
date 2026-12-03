@@ -321,3 +321,30 @@ def test_export_filter_order_and_suffix_from_selected_filter():
     assert ui.export_path_with_suffix("C:/x/rapport", flt.split(";;")[0]) == "C:/x/rapport.md"
     assert ui.export_path_with_suffix("C:/x/rapport.CSV", "Markdown (*.md)") == "C:/x/rapport.CSV"
     assert ui.export_path_with_suffix("C:/x/rapport", "") == "C:/x/rapport"
+
+
+def test_settings_dialog_aligns_fields_and_checkboxes():
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtWidgets import QApplication, QCheckBox
+
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication([])
+    elif not isinstance(app, QApplication):
+        import pytest
+        pytest.skip("un QCoreApplication existe deja")
+    dlg = ui.ModelCheckSettingsDialog(mc.Thresholds())
+    dlg.show()
+    app.processEvents()
+    lefts, rights, box_rights = set(), set(), set()
+    for widget in dlg._widgets.values():
+        x = widget.mapTo(dlg, QPoint(0, 0)).x()
+        if isinstance(widget, QCheckBox):
+            box_rights.add(x + widget.width())
+        else:
+            lefts.add(x)
+            rights.add(x + widget.width())
+            assert widget.alignment() & Qt.AlignRight
+    dlg.close()
+    assert len(lefts) == 1 and len(rights) == 1
+    assert box_rights == rights

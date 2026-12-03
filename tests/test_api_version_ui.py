@@ -88,11 +88,13 @@ def test_ifc_export_reports_an_unreachable_api_as_such(monkeypatch):
     assert _run_ifc_worker() == ([], [], [], ["API non joignable"])
 
 
-def test_ifc_refusal_replaces_the_running_message():
+@pytest.mark.parametrize("handler, args", [("_on_ifc_export_success", ("out.ifc",)), ("_on_ifc_export_error", ("boom",))])
+def test_ifc_end_messages_stay_out_of_the_results_tab(monkeypatch, handler, args):
     host = MagicMock()
-    mw.MainWindow._on_ifc_version_refused(host, "refus")
-    host._set_analysis_results_output_message.assert_called_once_with("refus")
-    host._on_api_version_refused.assert_called_once_with("refus")
+    for kind in ("information", "critical"):
+        monkeypatch.setattr(mw.QMessageBox, kind, MagicMock())
+    getattr(mw.MainWindow, handler)(host, *args)
+    host._set_analysis_results_output_message.assert_not_called()
 
 
 def test_ifc_export_without_session_uses_the_typed_api_address(monkeypatch, tmp_path):
@@ -106,4 +108,4 @@ def test_ifc_export_without_session_uses_the_typed_api_address(monkeypatch, tmp_
     monkeypatch.setattr(mw, "IfcExportWorker", factory)
     mw.MainWindow.export_ifc_from_viewer(host)
     assert factory.call_args.args[1]["host"] == "http://autre:1234"
-    factory.return_value.version_refused.connect.assert_called_once_with(host._on_ifc_version_refused)
+    factory.return_value.version_refused.connect.assert_called_once_with(host._on_api_version_refused)
