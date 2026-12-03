@@ -6,9 +6,11 @@
 
 ### FR
 - Page HTML : mesure d'une distance entre deux nœuds (dX, dY, dZ) et d'un angle entre trois nœuds, avec accrochage aux nœuds des éléments exportés (dont les ouvertures).
+- Police Be Vietnam Pro intégrée (interface, vue 3D, exports HTML), sans installation sur la machine. Compilation : ajouter `--add-data "font;font"`.
 
 ### EN
 - HTML page: measurement of a distance between two nodes (dX, dY, dZ) and of an angle between three nodes, with snapping to the nodes of exported elements (including openings).
+- Be Vietnam Pro font bundled (interface, 3D view, HTML exports), no installation needed on the machine. Build: add `--add-data "font;font"`.
 
 ## 2.27
 

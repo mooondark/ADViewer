@@ -20,6 +20,7 @@ from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to
 
 import display_units
 from element_properties import property_sheet
+from viewer_config import font_face_css
 from viewer_widget import VTKViewerWidget
 
 # (attribut de l'acteur, role, cliquable)
@@ -58,12 +59,13 @@ _PAGE = string.Template("""<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src blob:">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>$title</title>
 <style>
+$fonts
 html, body { margin: 0; height: 100%; }
-body { display: flex; background: var(--panel); color: var(--fg); font: 13px "Segoe UI", sans-serif; }
+body { display: flex; background: var(--panel); color: var(--fg); font: 13px "Be Vietnam Pro", "Segoe UI", sans-serif; }
 main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
 h1 { margin: 0; padding: 8px 12px; font-size: 16px; overflow-wrap: anywhere; }
 h2 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
@@ -80,7 +82,7 @@ button:hover, button:focus-visible { border-color: var(--accent); }
 #measure { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #measure * { fill: none; stroke: var(--selection); stroke-width: 2px; }
 #measure .point { fill: var(--selection); }
-#measure text { fill: var(--ink); stroke: var(--background); stroke-width: 4px; paint-order: stroke; text-anchor: middle; font: bold 13px "Segoe UI", sans-serif; }
+#measure text { fill: var(--ink); stroke: var(--background); stroke-width: 4px; paint-order: stroke; text-anchor: middle; font: bold 13px "Be Vietnam Pro", "Segoe UI", sans-serif; }
 aside { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; }
 #left { width: 260px; }
 #right { width: 320px; }
@@ -465,6 +467,7 @@ def render_html(payload: dict, bundle_js: str) -> str:
     """Page autonome. Aucun "<" dans les donnees, pour qu'un nom ne puisse pas fermer le bloc."""
     return _PAGE.substitute(
         title=html.escape(payload["title"]),
+        fonts=font_face_css(),
         data=json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c"),
         bundle=bundle_js.replace("</script", "<\\/script"),
     )

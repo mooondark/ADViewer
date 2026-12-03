@@ -478,9 +478,11 @@ def test_page_loads_nothing_external():
     _, payload = _payload()
     page = html_export.render_html(payload, "")
     assert not re.search(r"\s(src|href)\s*=", page)
-    assert "url(" not in page and "@import" not in page
+    assert page.count("url(") == page.count("url(data:font/ttf;base64,") == 2
+    assert "@import" not in page
+    assert page.count('"Be Vietnam Pro", "Segoe UI", sans-serif') == 2
     csp = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-           "img-src data: blob:; connect-src blob:")
+           "img-src data: blob:; font-src data:; connect-src blob:")
     assert f'<meta http-equiv="Content-Security-Policy" content="{csp}">' in page
     assert page.index("Content-Security-Policy") < page.index("<script")
     for element_id in ("view", "measure", "toolbar", "types", "systems", "props", "error"):
