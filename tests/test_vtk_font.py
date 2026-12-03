@@ -4,6 +4,7 @@
 import os
 import shutil
 import sys
+from pathlib import Path
 
 import pytest
 import vtk
@@ -94,3 +95,9 @@ def test_font_face_css_embeds_each_present_file(tmp_path, monkeypatch):
 def test_font_face_css_is_empty_without_files(tmp_path, monkeypatch):
     _fonts_dir(tmp_path, monkeypatch)
     assert viewer_config.font_face_css() == ""
+
+
+@pytest.mark.parametrize("name", ["main_window.py", "ribbon.qml"])
+def test_interface_no_longer_names_segoe(name):
+    source = Path(viewer_config.resource_path(name)).read_text(encoding="utf-8")
+    assert "Segoe" not in source

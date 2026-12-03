@@ -27,7 +27,7 @@ Rectangle {
                         id: tabText
                         anchors.centerIn: parent
                         text: modelData.title
-                        font.family: "Segoe UI"; font.pixelSize: 13; font.bold: true
+                        font.family: "Be Vietnam Pro"; font.pixelSize: 13; font.bold: true
                         color: root.cur === index ? "white" : th.fg
                     }
                     MouseArea { id: tabMa; anchors.fill: parent; hoverEnabled: true; onClicked: root.cur = index }
@@ -63,7 +63,7 @@ Rectangle {
                                     property bool plain: !isSlider && !isCheck && !isRadios
                                     width: isSlider ? 170 : (isRadios ? modelData.w : isCheck ? chkText.implicitWidth + 44 : Math.max(54, Math.min(lblM.width, 80) + 14))
                                     height: 70
-                                    TextMetrics { id: lblM; text: !cell.plain ? "" : modelData.label; font.family: "Segoe UI"; font.pixelSize: 12 }
+                                    TextMetrics { id: lblM; text: !cell.plain ? "" : modelData.label; font.family: "Be Vietnam Pro"; font.pixelSize: 12 }
 
                                     // --- bouton ---
                                     Rectangle {
@@ -91,7 +91,7 @@ Rectangle {
                                             wrapMode: Text.WordWrap
                                             horizontalAlignment: Text.AlignHCenter
                                             text: !cell.plain ? "" : modelData.label
-                                            font.family: "Segoe UI"; font.pixelSize: 12
+                                            font.family: "Be Vietnam Pro"; font.pixelSize: 12
                                             color: btn.on ? th.accent : th.fg
                                         }
                                         MouseArea {
@@ -129,7 +129,7 @@ Rectangle {
                                                 Text {
                                                     x: 32; anchors.verticalCenter: parent.verticalCenter
                                                     text: modelData.label
-                                                    font.family: "Segoe UI"; font.pixelSize: 12
+                                                    font.family: "Be Vietnam Pro"; font.pixelSize: 12
                                                     color: th.fg
                                                 }
                                                 MouseArea { id: rMa; anchors.fill: parent; hoverEnabled: true; enabled: parent.ok; onClicked: bridge.trigger(modelData.id) }
@@ -160,7 +160,7 @@ Rectangle {
                                             id: chkText
                                             x: 34; anchors.verticalCenter: parent.verticalCenter
                                             text: cell.isCheck ? modelData.label : ""
-                                            font.family: "Segoe UI"; font.pixelSize: 12
+                                            font.family: "Be Vietnam Pro"; font.pixelSize: 12
                                             color: th.fg
                                         }
                                         MouseArea {
@@ -184,7 +184,7 @@ Rectangle {
                                         y: 4
                                         Text {
                                             text: cell.isSlider ? modelData.label : ""
-                                            font.family: "Segoe UI"; font.pixelSize: 11
+                                            font.family: "Be Vietnam Pro"; font.pixelSize: 11
                                             color: th.dim
                                         }
                                         Row {
@@ -219,7 +219,7 @@ Rectangle {
                                             Text {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 text: sl.val + " %"
-                                                font.family: "Segoe UI"; font.pixelSize: 11
+                                                font.family: "Be Vietnam Pro"; font.pixelSize: 11
                                                 color: th.fg
                                             }
                                         }
@@ -230,7 +230,7 @@ Rectangle {
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: modelData.title.toUpperCase()
-                            font.family: "Segoe UI"; font.pixelSize: 10
+                            font.family: "Be Vietnam Pro"; font.pixelSize: 10
                             color: th.dim
                         }
                     }

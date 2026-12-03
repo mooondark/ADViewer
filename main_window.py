@@ -3077,7 +3077,7 @@ class MainWindow(QMainWindow):
             QTextEdit {{
                 border-radius: 8px;
                 padding: 4px;
-                font-family: "Segoe UI";
+                font-family: "Be Vietnam Pro";
                 font-size: 11px;
             }}
             QSplitter::handle {{
@@ -6821,7 +6821,7 @@ class MainWindow(QMainWindow):
         # Apply qt-material stylesheet
         theme_file = QT_MATERIAL_THEMES.get(self.theme_name, QT_MATERIAL_THEMES[DEFAULT_THEME])
         apply_stylesheet(self.app_ref, theme=theme_file, extra={
-            'font_family': 'Segoe UI',
+            'font_family': 'Be Vietnam Pro',
             'font_size': '13px',
             'density_scale': '-1',
             **QT_MATERIAL_EXTRA_COLORS[self.theme_name],
@@ -6841,7 +6841,7 @@ class MainWindow(QMainWindow):
                 border-radius: 8px;
                 background-color: {PANEL};
                 color: {FG};
-                font-family: Segoe UI;
+                font-family: "Be Vietnam Pro";
                 font-size: 10pt;
             }}
             QMenu::item {{
@@ -8078,6 +8078,7 @@ def install_qt_translators(app, language):
 def main():
     set_windows_app_user_model_id("graitec.viewer.desktop")
     app = QApplication(sys.argv)
+    register_app_fonts()
     popup_filter = PopupShadowFilter(app)
     app.installEventFilter(popup_filter)
     app_icon = load_app_icon("cube.ico", "cube.png", "icon.ico", "icon.png")
