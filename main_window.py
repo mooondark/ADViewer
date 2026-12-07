@@ -5749,7 +5749,7 @@ class MainWindow(QMainWindow):
 
         try:
             scene = collect()
-            if not scene:
+            if not any(e["role"] != "grid" for e in scene):
                 QMessageBox.warning(self, title, tr_ui("export_html_empty"))
                 return
             chosen = html_export.exportable_selection(scene, self.viewer.get_selected_items() or [])

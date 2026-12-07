@@ -91,6 +91,13 @@ def test_profiles_build_in_progress_refuses(monkeypatch):
     assert seen["question"] == [] and seen["dialog"] == [] and not seen["write_atomic"].called
 
 
+def test_a_scene_reduced_to_the_grid_writes_nothing(monkeypatch):
+    grid_only = [{"role": "grid", "element_index": np.array([0, 0])}]
+    seen = _export(monkeypatch, _host(CHOSEN), scene=grid_only)
+    assert seen["warning"] == [tr_ui("export_html_empty")]
+    assert not seen["write_atomic"].called
+
+
 def test_nothing_displayed_writes_nothing(monkeypatch):
     seen = _export(monkeypatch, _host(CHOSEN), scene=[])
     assert seen["warning"] == [tr_ui("export_html_empty")]
