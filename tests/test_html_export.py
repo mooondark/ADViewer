@@ -733,3 +733,13 @@ def test_no_load_branch_without_present_loads():
         loads_root_label="Chargement",
     )
     assert not any(node["label"] == "Chargement" for node in json.loads(_unpack(payload["data"]))["systems"])
+
+
+def test_every_page_role_has_a_label_in_both_languages():
+    import lang.lang_en as en
+    import lang.lang_fr as fr
+    source = open(os.path.join(os.path.dirname(html_export.__file__), "html_viewer", "viewer.js"), encoding="utf-8").read()
+    roles = re.findall(r'"(\w+)"', re.search(r"const ROLES = \[(.*?)\];", source, re.S).group(1))
+    assert "linear_load" in roles
+    for role in roles:
+        assert f"html_type_{role}" in fr.MSG_UI and f"html_type_{role}" in en.MSG_UI

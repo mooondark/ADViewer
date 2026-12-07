@@ -10,7 +10,8 @@ import {
   usableNodes, vertexEnds, visibleCells,
 } from "./logic.js";
 
-const ROLES = ["lines", "planars", "load_areas", "support_punctual", "support_linear", "support_planar"];
+const ROLES = ["lines", "planars", "load_areas", "support_punctual", "support_linear", "support_planar",
+  "punctual_load", "linear_load", "planar_load"];
 const TYPES = { Float32Array, Float64Array, Uint32Array, Int32Array, Uint8Array };
 const VIEWS = {
   front: [[0, -1, 0], [0, 0, 1]],

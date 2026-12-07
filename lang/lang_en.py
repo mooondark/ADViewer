@@ -523,6 +523,9 @@ MSG_UI = {
     "html_type_support_punctual": "Point supports",
     "html_type_support_linear": "Linear supports",
     "html_type_support_planar": "Planar supports",
+    "html_type_punctual_load": "Point loads",
+    "html_type_linear_load": "Linear loads",
+    "html_type_planar_load": "Surface loads",
     "close_busy_title": "Operation in progress",
     "close_busy_text": "An operation (calculation, loading or export) is still running. Quitting will interrupt it. Quit anyway?",
 

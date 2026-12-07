@@ -320,7 +320,7 @@ async function checkPage(browser, file) {
 
   // clic
   const keys = [...centers.keys()].sort();
-  assert.deepEqual(keys, ["lines:0", "lines:1", "lines:2", "planars:0", "support_punctual:0"]);
+  assert.deepEqual(keys, ["lines:0", "lines:1", "lines:2", "planars:0", "punctual_load:0", "support_punctual:0"]);
   for (const key of keys) {
     await clickKey(key);
     assert.equal(await page.$eval("#props h3", (el) => el.textContent), data.props[key].title);
@@ -356,6 +356,17 @@ async function checkPage(browser, file) {
   assert.ok((await counts()).every((c) => c.highlighted === 0));
   await page.evaluate(() => ADV.setTypeVisible("lines", true));
   assert.equal(await pick("lines:0"), "lines:0");
+
+  // charges : leur type puis leur cas (Chargement [2] > famille [2,0] > cas [2,0,0]) les masquent
+  const loadCells = async () => (await counts()).filter((c) => roles.get(c.name) === "punctual_load").map((c) => c.cells);
+  assert.ok((await loadCells()).some((n) => n > 0));
+  await page.evaluate(() => ADV.setTypeVisible("punctual_load", false));
+  assert.ok((await loadCells()).every((n) => n === 0));
+  await page.evaluate(() => ADV.setTypeVisible("punctual_load", true));
+  await page.evaluate(() => ADV.setSystemChecked([2, 0, 0], false));
+  assert.ok((await loadCells()).every((n) => n === 0));
+  await page.evaluate(() => ADV.setSystemChecked([2, 0, 0], true));
+  assert.equal(await pick("punctual_load:0"), "punctual_load:0");
 
   // systemes : Structure [0] > Niveau 1 [0,0] (lines:0, lines:1), nom hostile [0,1] (lines:1, planars:0)
   await clickKey("lines:0");

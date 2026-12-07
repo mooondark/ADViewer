@@ -523,6 +523,9 @@ MSG_UI = {
     "html_type_support_punctual": "Appuis ponctuels",
     "html_type_support_linear": "Appuis linéaires",
     "html_type_support_planar": "Appuis surfaciques",
+    "html_type_punctual_load": "Charges ponctuelles",
+    "html_type_linear_load": "Charges linéaires",
+    "html_type_planar_load": "Charges surfaciques",
     "close_busy_title": "Opération en cours",
     "close_busy_text": "Une opération (calcul, chargement ou export) est encore en cours. Quitter l'interrompra. Quitter quand même ?",
 

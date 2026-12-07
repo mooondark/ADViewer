@@ -24,7 +24,8 @@ UI = {
     "html_page_error": "Impossible d'afficher le modèle dans ce navigateur.",
     "html_type_lines": "Filaires", "html_type_planars": "Surfaciques", "html_type_load_areas": "Parois",
     "html_type_support_punctual": "Appuis ponctuels", "html_type_support_linear": "Appuis linéaires",
-    "html_type_support_planar": "Appuis surfaciques",
+    "html_type_support_planar": "Appuis surfaciques", "html_type_punctual_load": "Charges ponctuelles",
+    "html_type_linear_load": "Charges lineaires", "html_type_planar_load": "Charges surfaciques",
 }
 UNCHECKED = {6}
 # Image d'un pixel : les vraies icones viennent du viewer (main_window._html_view_icons).
@@ -57,7 +58,7 @@ def model():
         5: {"name": "Vide", "children": []},        # sans element : retire de la page, coche
         6: {"name": "Secondaire", "children": []},  # decoche dans le viewer (UNCHECKED)
     }
-    return ad_model_data.build_model_data({
+    data = ad_model_data.build_model_data({
         "lines": lines, "line_sections": sections, "line_properties": props,
         "planars": [wall],
         "planar_properties": [{"type_label": "Voile", "prop_rows": [("Épaisseur", "text", "20 cm"), ("Porteur", "bool", True)]}],
@@ -71,6 +72,10 @@ def model():
             6: [{"role": "lines", "index": 1}],
         },
     })
+    data["punctual_loads"] = [{"pos": (2.0, 1.0, 4.0), "fx": 0.0, "fy": 0.0, "fz": -5.0, "load_case_eid": 11,
+                               "user_id": 1, "load_case_label": "G"}]
+    data["load_tree"] = [{"name": "Permanentes", "eid": 5, "cases": [{"eid": 11, "user_id": 1, "name": "G"}]}]
+    return data
 
 
 def main(out, mode="profiles_hidden"):
@@ -79,11 +84,13 @@ def main(out, mode="profiles_hidden"):
     viewer.set_color_by_section(True)
     data = model()
     viewer.load_model(data)
+    viewer.load_punctual_loads(data["punctual_loads"])
+    viewer.set_show_punctual_loads(True)
     viewer.set_display_mode(mode)
-    scene = html_export.collect_scene(viewer)
+    scene = html_export.collect_scene(viewer, loads=True)
     payload = html_export.build_payload(
         viewer, scene, data, fit=False, title="Modèle d'essai", ui=UI, colors=COLORS,
-        system_label=lambda node: node["name"], unchecked_systems=UNCHECKED, icons=ICONS,
+        system_label=lambda node: node["name"], unchecked_systems=UNCHECKED, icons=ICONS, loads_root_label="Chargement",
     )
     with open(os.path.join(HERE, "viewer.bundle.js"), encoding="utf-8") as f:
         bundle = f.read()
