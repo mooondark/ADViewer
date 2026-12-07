@@ -18,6 +18,7 @@ from vtk.util.numpy_support import vtk_to_numpy
 import clip_box
 import html_export
 from test_wire3d_mode import _scene_widget
+from load_lines import LoadLines
 from viewer_widget import VTKViewerWidget
 
 ACTORS = (
@@ -56,6 +57,7 @@ def _viewer(mode="wire_hidden"):
     w._model_data = {"lines": BARS, "planars": WALLS, "load_areas": [], "punctual_supports": [],
                      "linear_supports": [], "planar_supports": []}
     w._clip = _Clip()
+    w._punctual_load_actors, w._linear_load_actors, w._planar_load_actors = [], [], []
     return w
 
 
@@ -116,6 +118,53 @@ def _cell_points(entry, key):
         cells.append(entry["points"][flat[i + 1:i + 1 + n]])
         i += n + 1
     return cells
+
+
+def _load_actor(w, indexes, x=0.0):
+    lines = LoadLines(w.ELEMENT_INDEX_ARRAY)
+    for i, index in enumerate(indexes):
+        lines.add_arrow((x + 3 * i, 1, 0), (0, 0, 1), 1.0, 0.2, index)
+    return _actor(w, lines.to_polydata())
+
+
+def test_loads_are_left_out_unless_asked():
+    w = _viewer()
+    w._punctual_load_actors = [_load_actor(w, [0])]
+    assert html_export.collect_scene(w) == []
+
+
+def test_loads_asked_are_collected_and_pickable():
+    w = _viewer()
+    w._punctual_load_actors = [_load_actor(w, [4])]
+    (entry,) = html_export.collect_scene(w, loads=True)
+    assert entry["role"] == "punctual_load" and entry["pickable"] is True
+    assert set(entry["element_index"].tolist()) == {4}
+
+
+def test_hidden_load_actor_is_not_collected():
+    w = _viewer()
+    w._linear_load_actors = [_load_actor(w, [0])]
+    w._linear_load_actors[0].VisibilityOff()
+    assert html_export.collect_scene(w, loads=True) == []
+
+
+def test_selection_keeps_only_the_selected_loads():
+    w = _viewer()
+    w._lines_actor = _actor(w, w._build_lines_polydata(BARS))
+    w._linear_load_actors = [_load_actor(w, [0, 1])]
+    scene = html_export.collect_scene(w, {("linear_load", 1)}, loads=True)
+    assert [e["role"] for e in scene] == ["linear_load"]
+    assert set(scene[0]["element_index"].tolist()) == {1}
+    scene = html_export.collect_scene(w, {("lines", 0)}, loads=True)
+    assert [e["role"] for e in scene] == ["lines"]
+
+
+def test_clip_box_cuts_the_loads():
+    w = _viewer()
+    w._planar_load_actors = [_load_actor(w, [0, 1])]
+    _clip(w._planar_load_actors[0], [-1, 2, -2, 2, -1, 4])
+    scene = html_export.collect_scene(w, loads=True)
+    assert html_export.present_items(scene) == {("planar_load", 0)}
 
 
 def test_only_visible_structural_actors_are_collected():
@@ -405,6 +454,19 @@ def test_payload_only_describes_present_items():
     assert payload["actors"][0]["name"] == "_lines_actor" and payload["actors"][0]["colors"] is None
 
 
+def test_payload_nodes_ignore_load_roles():
+    w = _viewer()
+    w._lines_actor = _actor(w, w._build_lines_polydata(BARS))
+    w._punctual_load_actors = [_load_actor(w, [0])]
+    scene = html_export.collect_scene(w, loads=True)
+    model_data = {"line_properties": [{"type_label": "B"}] * 3, "punctual_loads": [{}]}
+    payload = html_export.build_payload(
+        w, scene, model_data, fit=True, title="T", ui=UI, colors=COLORS, system_label=lambda n: "",
+    )
+    keys = json.loads(_unpack(payload["data"]))["nodeKeys"]
+    assert keys and not any(k.startswith("punctual_load") for k in keys)
+
+
 def test_packed_arrays_round_trip():
     w = _colored_profiles_viewer()
     scene = html_export.collect_scene(w)
@@ -608,3 +670,66 @@ def test_links_and_keys_are_consistent():
 def test_no_present_item_gives_empty_arrays():
     nodes = html_export.collect_nodes(_nodes_viewer(lines=[((0, 0, 0), (1, 0, 0))]), set())
     assert nodes["points"].shape == (0, 3) and nodes["links"].shape == (0, 2) and nodes["keys"] == []
+
+
+def _loads_model(**extra):
+    return {
+        "line_properties": [{"type_label": "B"}] * 3,
+        "punctual_loads": [{"user_id": 7, "load_case_label": "G", "load_case_eid": 11, "fx": 1.5, "fz": -2.0}],
+        "load_tree": [{"name": "Permanentes", "eid": 5, "cases": [{"eid": 11, "user_id": 1, "name": "G"}]}],
+        **extra,
+    }
+
+
+def _loads_payload(unchecked=frozenset(), **model):
+    w = _viewer()
+    w._lines_actor = _actor(w, w._build_lines_polydata(BARS))
+    w._punctual_load_actors = [_load_actor(w, [0])]
+    scene = html_export.collect_scene(w, loads=True)
+    payload = html_export.build_payload(
+        w, scene, _loads_model(**model), fit=True, title="T", ui=UI, colors=COLORS,
+        system_label=lambda n: n["name"], unchecked_systems=unchecked, loads_root_label="Chargement",
+    )
+    return json.loads(_unpack(payload["data"]))
+
+
+def test_load_sheet_lists_the_viewer_components():
+    sheet = html_export.property_sheet("punctual_load", _loads_model()["punctual_loads"][0])
+    rows = sheet["sections"][0]["rows"]
+    assert sheet["title"].endswith("n\u00b07 - G")
+    assert [r[0] for r in rows] == ["Fx", "Fy", "Fz", "F résultante", "Mx", "My", "Mz"]
+    assert rows[0][2].startswith("1.50 kN") and rows[3][2].startswith("2.50 kN")
+    linear = html_export.property_sheet("linear_load", {"fx": 1.0, "coeff1": 0.5})
+    assert [r[2] for r in linear["sections"][0]["rows"]][-2:] == ["0.50", "1.00"]
+    assert [r[0] for r in html_export.property_sheet("planar_load", {})["sections"][0]["rows"]][-3:] == [
+        "Coefficient 1", "Coefficient 2", "Coefficient 3"]
+
+
+def test_payload_describes_the_present_loads():
+    data = _loads_payload()
+    assert "punctual_load:0" in data["props"] and data["props"]["punctual_load:0"]["sections"]
+
+
+def test_load_branch_groups_loads_by_family_and_case():
+    branch = _loads_payload()["systems"][-1]
+    assert branch["label"] == "Chargement" and branch["items"] == []
+    (family,) = branch["children"]
+    assert family["label"] == "Permanentes" and family["items"] == []
+    (case,) = family["children"]
+    assert case["label"] == "1 - G" and case["items"] == ["punctual_load:0"] and case["checked"] is True
+
+
+def test_load_branch_follows_unchecked_cases():
+    branch = _loads_payload({html_export.load_case_node_key(11)})["systems"][-1]
+    assert branch["checked"] is False and branch["children"][0]["children"][0]["checked"] is False
+
+
+def test_no_load_branch_without_present_loads():
+    w = _viewer()
+    w._lines_actor = _actor(w, w._build_lines_polydata(BARS))
+    scene = html_export.collect_scene(w)
+    payload = html_export.build_payload(
+        w, scene, _loads_model(), fit=True, title="T", ui=UI, colors=COLORS, system_label=lambda n: n["name"],
+        loads_root_label="Chargement",
+    )
+    assert not any(node["label"] == "Chargement" for node in json.loads(_unpack(payload["data"]))["systems"])

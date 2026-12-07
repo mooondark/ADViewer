@@ -39,6 +39,8 @@ _ACTORS = (
     ("_support_planar_faces_actor", "support_planar", True),
 )
 _COLORS = "export_colors"
+_LOAD_KINDS = ("punctual", "linear", "planar")
+_LOAD_ROLES = tuple(f"{kind}_load" for kind in _LOAD_KINDS)
 _PROPS_KEYS = {
     "lines": "line_properties",
     "planars": "planar_properties",
@@ -46,6 +48,9 @@ _PROPS_KEYS = {
     "support_punctual": "punctual_support_properties",
     "support_linear": "linear_support_properties",
     "support_planar": "planar_support_properties",
+    "punctual_load": "punctual_loads",
+    "linear_load": "linear_loads",
+    "planar_load": "planar_loads",
 }
 _ARRAY_TYPES = {
     np.dtype(np.float32): "Float32Array",
@@ -207,9 +212,8 @@ def _clip(polydata, planes):
     return append.GetOutput()
 
 
-def _displayed_polydata(viewer, name, role, selection):
+def _displayed_polydata(viewer, actor, name, role, selection):
     """Copie de ce que l'acteur montre : couleurs, selection puis coupe. None si vide."""
-    actor = getattr(viewer, name)
     mapper = actor.GetMapper()
     polydata = vtk.vtkPolyData()
     polydata.DeepCopy(mapper.GetInput())
@@ -284,16 +288,16 @@ def _geometry(viewer, polydata):
     }
 
 
-def collect_scene(viewer, selection: set[tuple[str, int]] | None = None) -> list[dict]:
-    """Une entree par acteur structurel visible ; selection = {(role, index)}, None = tout."""
+def collect_scene(viewer, selection: set[tuple[str, int]] | None = None, loads: bool = False) -> list[dict]:
+    """Une entree par acteur visible ; selection = {(role, index)}, None = tout ; loads : y compris les charges."""
     scene = []
-    for name, role, pickable in _ACTORS:
-        actor = getattr(viewer, name)
+
+    def add(actor, name, role, pickable):
         if actor is None or not actor.GetVisibility():
-            continue
-        polydata = _displayed_polydata(viewer, name, role, selection)
+            return
+        polydata = _displayed_polydata(viewer, actor, name, role, selection)
         if polydata is None or not polydata.GetNumberOfCells():
-            continue
+            return
         prop = actor.GetProperty()
         scene.append({
             "name": name,
@@ -314,6 +318,13 @@ def collect_scene(viewer, selection: set[tuple[str, int]] | None = None) -> list
             "phong": prop.GetInterpolation() == vtk.VTK_PHONG,
             **_geometry(viewer, polydata),
         })
+
+    for name, role, pickable in _ACTORS:
+        add(getattr(viewer, name), name, role, pickable)
+    if loads:
+        for kind in _LOAD_KINDS:
+            for i, actor in enumerate(getattr(viewer, f"_{kind}_load_actors")):
+                add(actor, f"_{kind}_load_actors[{i}]", f"{kind}_load", True)
     return scene
 
 
@@ -407,6 +418,43 @@ def systems_payload(systems_tree: dict, direct_items: dict, present: set, label,
     return build([eid for eid in systems_tree.get("roots") or [] if eid in nodes])
 
 
+def load_case_node_key(case_eid) -> str:
+    """Cle du noeud d'un cas de charge dans l'arbre de la page (chaine : pas de conflit avec les EID de systemes)."""
+    return "case:%012d" % int(case_eid)
+
+
+def with_load_branch(systems_tree: dict, direct_items: dict, model_data: dict, root_label: str) -> tuple[dict, dict]:
+    """Copies de l'arbre des systemes et de ses membres, augmentees de la branche Chargement > familles > cas."""
+    load_tree = model_data.get("load_tree") or []
+    if not load_tree:
+        return systems_tree, direct_items
+    nodes = dict(systems_tree.get("nodes") or {})
+    direct = dict(direct_items)
+
+    def add(key, label, children):
+        nodes[key] = {"user_name": label, "name": label, "children": children}
+
+    families = []
+    for family in load_tree:
+        cases = []
+        for case in family["cases"]:
+            key = load_case_node_key(case["eid"])
+            user_id = case.get("user_id")
+            add(key, f"{user_id} - {case['name']}" if user_id not in (None, "") else case["name"], [])
+            direct[key] = [
+                {"role": f"{kind}_load", "index": index}
+                for kind in _LOAD_KINDS
+                for index, load in enumerate(model_data.get(f"{kind}_loads") or [])
+                if load.get("load_case_eid") == case["eid"]
+            ]
+            cases.append(key)
+        key = "family:%012d" % int(family["eid"])
+        add(key, family["name"], cases)
+        families.append(key)
+    add("loads", root_label, families)
+    return {**systems_tree, "nodes": nodes, "roots": list(systems_tree.get("roots") or []) + ["loads"]}, direct
+
+
 def _pack_bytes(raw: bytes) -> str:
     return base64.b64encode(gzip.compress(raw, compresslevel=6)).decode("ascii")
 
@@ -418,10 +466,11 @@ def _pack(value):
 
 
 def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, title: str, ui: dict, colors: dict,
-                  system_label, unchecked_systems=frozenset(), icons: dict | None = None) -> dict:
+                  system_label, unchecked_systems=frozenset(), icons: dict | None = None,
+                  loads_root_label: str = "") -> dict:
     """Donnees de la page ; proprietes et systemes limites aux elements presents dans la scene."""
     present = present_items(scene)
-    nodes = collect_nodes(viewer, present)
+    nodes = collect_nodes(viewer, {item for item in present if item[0] not in _LOAD_ROLES})
     data = {
         "nodeKeys": nodes.pop("keys"),   # compressees avec les proprietes, qui portent les memes cles
         "props": {
@@ -429,8 +478,9 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
             for role, index in sorted(present)
         },
         "systems": systems_payload(
-            model_data.get("systems_tree") or {}, model_data.get("system_direct_items") or {}, present, system_label,
-            unchecked_systems,
+            *with_load_branch(model_data.get("systems_tree") or {}, model_data.get("system_direct_items") or {},
+                              model_data, loads_root_label),
+            present, system_label, unchecked_systems,
         ),
     }
     camera = viewer.renderer.GetActiveCamera()

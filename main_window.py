@@ -119,9 +119,7 @@ def _fmt_hms(seconds: float) -> str:
     return f"{s // 3600:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}"
 
 
-def _load_value_text(value_k: float, kind: str, per: str = "") -> str:
-    """Valeur de charge stockee en kN / kN.m, formatee dans l'unite d'affichage ; per : "/m" ou "/m²"."""
-    return display_units.fmt(value_k * 1000.0, kind) + per
+_load_value_text = element_properties.load_value_text
 
 
 class SettingsDialog(QDialog):
@@ -5378,9 +5376,8 @@ class MainWindow(QMainWindow):
             layout.addWidget(self._render_sheet_table(section["rows"]))
         layout.addStretch(1)
 
-    def _render_punctual_load_properties(self, load: dict):
-        """Affiche les propriétés d'une charge ponctuelle sélectionnée."""
-        import math
+    def _render_load_properties(self, role: str, load: dict):
+        """Affiche les propriétés d'une charge sélectionnée (ponctuelle, linéaire ou surfacique)."""
         if self.properties_container is None:
             return
         layout = self.properties_container.layout()
@@ -5390,132 +5387,11 @@ class MainWindow(QMainWindow):
             layout.setSpacing(8)
         self._clear_layout_widgets(layout)
 
-        # Titre : "Charge ponctuelle N°id - Cas de charge"
-        user_id  = load.get("user_id")
-        lc_label = str(load.get("load_case_label") or "")
-        base = tr_ui("prop_punctual_load")
-        id_part  = f" n\u00b0{user_id}" if user_id not in (None, "") else ""
-        lc_part  = f" - {lc_label}" if lc_label else ""
-        title = f"{base}{id_part}{lc_part}"
-        self._add_properties_type_label(layout, title)
+        sheet = element_properties.load_sheet(role, load)
+        self._add_properties_type_label(layout, sheet["title"])
         self._add_properties_spacer(layout, 8)
 
-        fx   = float(load.get("fx") or 0.0)
-        fy   = float(load.get("fy") or 0.0)
-        fz   = float(load.get("fz") or 0.0)
-        mx   = float(load.get("mx") or 0.0)
-        my   = float(load.get("my") or 0.0)
-        mz   = float(load.get("mz") or 0.0)
-        f_res = math.sqrt(fx*fx + fy*fy + fz*fz)
-
-        rows = [
-            (tr_ui("prop_punctual_load_fx"), _load_value_text(fx, "force")),
-            (tr_ui("prop_punctual_load_fy"), _load_value_text(fy, "force")),
-            (tr_ui("prop_punctual_load_fz"), _load_value_text(fz, "force")),
-            (tr_ui("prop_punctual_load_f"),  _load_value_text(f_res, "force")),
-            (tr_ui("prop_punctual_load_mx"), _load_value_text(mx, "moment")),
-            (tr_ui("prop_punctual_load_my"), _load_value_text(my, "moment")),
-            (tr_ui("prop_punctual_load_mz"), _load_value_text(mz, "moment")),
-        ]
-
-        table = self._create_properties_table(len(rows))
-        for row, (name, value) in enumerate(rows):
-            self._set_table_name_item(table, row, name)
-            self._set_table_value_item(table, row, value)
-        self._finalize_properties_table(table)
-        layout.addWidget(table)
-        layout.addStretch(1)
-
-    def _render_linear_load_properties(self, load: dict):
-        """Affiche les propriétés d'une charge linéaire sélectionnée."""
-        import math
-        if self.properties_container is None:
-            return
-        layout = self.properties_container.layout()
-        if layout is None:
-            layout = QVBoxLayout(self.properties_container)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(8)
-        self._clear_layout_widgets(layout)
-
-        # Titre : "Charge linéaire n°ID - Cas de charge"
-        user_id  = load.get("user_id")
-        lc_label = str(load.get("load_case_label") or "")
-        base = tr_ui("prop_linear_load")
-        id_part  = f" n\u00b0{user_id}" if user_id not in (None, "") else ""
-        lc_part  = f" - {lc_label}" if lc_label else ""
-        title = f"{base}{id_part}{lc_part}"
-        self._add_properties_type_label(layout, title)
-        self._add_properties_spacer(layout, 8)
-
-        fx   = float(load.get("fx") or 0.0)
-        fy   = float(load.get("fy") or 0.0)
-        fz   = float(load.get("fz") or 0.0)
-        mx   = float(load.get("mx") or 0.0)
-        my   = float(load.get("my") or 0.0)
-        mz   = float(load.get("mz") or 0.0)
-        f_res = math.sqrt(fx*fx + fy*fy + fz*fz)
-        c1   = float(load.get("coeff1") or 1.0)
-        c2   = float(load.get("coeff2") or 1.0)
-
-        rows = [
-            (tr_ui("prop_linear_load_fx"), _load_value_text(fx, "force", "/m")),
-            (tr_ui("prop_linear_load_fy"), _load_value_text(fy, "force", "/m")),
-            (tr_ui("prop_linear_load_fz"), _load_value_text(fz, "force", "/m")),
-            (tr_ui("prop_linear_load_f"),  _load_value_text(f_res, "force", "/m")),
-            (tr_ui("prop_linear_load_mx"), _load_value_text(mx, "moment", "/m")),
-            (tr_ui("prop_linear_load_my"), _load_value_text(my, "moment", "/m")),
-            (tr_ui("prop_linear_load_mz"), _load_value_text(mz, "moment", "/m")),
-            (tr_ui("prop_linear_load_coeff1"), f"{c1:.2f}"),
-            (tr_ui("prop_linear_load_coeff2"), f"{c2:.2f}"),
-        ]
-
-        table = self._create_properties_table(len(rows))
-        for row, (name, value) in enumerate(rows):
-            self._set_table_name_item(table, row, name)
-            self._set_table_value_item(table, row, value)
-        self._finalize_properties_table(table)
-        layout.addWidget(table)
-        layout.addStretch(1)
-
-    def _render_planar_load_properties(self, load: dict):
-        """Affiche les propriétés d'une charge surfacique sélectionnée."""
-        import math
-        if self.properties_container is None:
-            return
-        layout = self.properties_container.layout()
-        if layout is None:
-            layout = QVBoxLayout(self.properties_container)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(8)
-        self._clear_layout_widgets(layout)
-
-        # Titre : "Charge surfacique n°ID - Cas de charge"
-        user_id  = load.get("user_id")
-        lc_label = str(load.get("load_case_label") or "")
-        base = tr_ui("prop_planar_load")
-        id_part  = f" n\u00b0{user_id}" if user_id not in (None, "") else ""
-        lc_part  = f" - {lc_label}" if lc_label else ""
-        title = f"{base}{id_part}{lc_part}"
-        self._add_properties_type_label(layout, title)
-        self._add_properties_spacer(layout, 8)
-
-        fx   = float(load.get("fx") or 0.0)
-        fy   = float(load.get("fy") or 0.0)
-        fz   = float(load.get("fz") or 0.0)
-        c1   = float(load.get("coeff1") or 1.0)
-        c2   = float(load.get("coeff2") or 1.0)
-        c3   = float(load.get("coeff3") or 1.0)
-
-        rows = [
-            (tr_ui("prop_planar_load_fx"), _load_value_text(fx, "force", "/m²")),
-            (tr_ui("prop_planar_load_fy"), _load_value_text(fy, "force", "/m²")),
-            (tr_ui("prop_planar_load_fz"), _load_value_text(fz, "force", "/m²")),
-            (tr_ui("prop_planar_load_coeff1"), f"{c1:.2f}"),
-            (tr_ui("prop_planar_load_coeff2"), f"{c2:.2f}"),
-            (tr_ui("prop_planar_load_coeff3"), f"{c3:.2f}"),
-        ]
-
+        rows = [(name, value) for name, _kind, value in sheet["sections"][0]["rows"]]
         table = self._create_properties_table(len(rows))
         for row, (name, value) in enumerate(rows):
             self._set_table_name_item(table, row, name)
@@ -5879,7 +5755,9 @@ class MainWindow(QMainWindow):
                         if key.startswith(("html_page_", "html_type_"))},
                     colors=dict(zip(("panel", "fg", "dim", "accent", "border"), self._ribbon_colors())),
                     system_label=self._system_tree_label,
-                    unchecked_systems=self._unchecked_system_eids(),
+                    unchecked_systems=self._unchecked_system_eids()
+                    | {html_export.load_case_node_key(eid) for eid in self._hidden_load_cases},
+                    loads_root_label=tr_ui("loads_tree_root"),
                     icons=self._html_view_icons(),
                 )
                 html_export.write_atomic(out_path, html_export.render_html(payload, bundle))
@@ -6208,7 +6086,7 @@ class MainWindow(QMainWindow):
                 loads = list((self.current_model_data or {}).get("punctual_loads", []) or [])
                 index = int(selection.get("index", -1))
                 if 0 <= index < len(loads):
-                    self._render_punctual_load_properties(loads[index])
+                    self._render_load_properties("punctual_load", loads[index])
                 else:
                     self._set_properties_message(tr_ui("prop_no_punctual_load"))
                 return
@@ -6217,7 +6095,7 @@ class MainWindow(QMainWindow):
                 loads = list((self.current_model_data or {}).get("linear_loads", []) or [])
                 index = int(selection.get("index", -1))
                 if 0 <= index < len(loads):
-                    self._render_linear_load_properties(loads[index])
+                    self._render_load_properties("linear_load", loads[index])
                 else:
                     self._set_properties_message(tr_ui("prop_no_linear_load"))
                 return
@@ -6226,7 +6104,7 @@ class MainWindow(QMainWindow):
                 loads = list((self.current_model_data or {}).get("planar_loads", []) or [])
                 index = int(selection.get("index", -1))
                 if 0 <= index < len(loads):
-                    self._render_planar_load_properties(loads[index])
+                    self._render_load_properties("planar_load", loads[index])
                 else:
                     self._set_properties_message(tr_ui("prop_no_planar_load"))
                 return

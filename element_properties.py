@@ -3,6 +3,7 @@
 
 import math
 
+import display_units
 from viewer_config import tr_ui
 
 _DOFS = ("TX", "TY", "TZ", "RX", "RY", "RZ")
@@ -90,6 +91,38 @@ def _support_sheet(data: dict) -> dict:
     return _sheet(title, [_section(rows, data.get("section_title", tr_ui("prop_stiffness")))])
 
 
+def load_value_text(value_k: float, kind: str, per: str = "") -> str:
+    """Valeur de charge stockee en kN / kN.m, formatee dans l'unite d'affichage ; per : "/m" ou "/m²"."""
+    return display_units.fmt(value_k * 1000.0, kind) + per
+
+
+# (cle de langue, composantes de force affichees, composantes de moment, nombre de coefficients, par unite)
+_LOAD_KINDS = {
+    "punctual_load": ("prop_punctual_load", True, True, 0, ""),
+    "linear_load": ("prop_linear_load", True, True, 2, "/m"),
+    "planar_load": ("prop_planar_load", False, False, 3, "/m²"),
+}
+
+
+def load_sheet(role: str, load: dict) -> dict:
+    """Fiche d'une charge ponctuelle, lineaire ou surfacique : composantes, resultante, coefficients."""
+    base_key, with_resultant, with_moments, coefficients, per = _LOAD_KINDS[role]
+    prefix = base_key
+    user_id = load.get("user_id")
+    case = str(load.get("load_case_label") or "")
+    title = tr_ui(base_key) + (f" n°{user_id}" if user_id not in (None, "") else "") + (f" - {case}" if case else "")
+    value = {key: float(load.get(key) or 0.0) for key in ("fx", "fy", "fz", "mx", "my", "mz")}
+    rows = [(tr_ui(f"{prefix}_{key}"), "text", load_value_text(value[key], "force", per)) for key in ("fx", "fy", "fz")]
+    if with_resultant:
+        resultant = math.sqrt(sum(value[key] ** 2 for key in ("fx", "fy", "fz")))
+        rows.append((tr_ui(f"{prefix}_f"), "text", load_value_text(resultant, "force", per)))
+    if with_moments:
+        rows += [(tr_ui(f"{prefix}_{key}"), "text", load_value_text(value[key], "moment", per)) for key in ("mx", "my", "mz")]
+    rows += [(tr_ui(f"{prefix}_coeff{i}"), "text", f"{float(load.get(f'coeff{i}') or 1.0):.2f}")
+             for i in range(1, coefficients + 1)]
+    return _sheet(title, [_section(rows)])
+
+
 _SHEETS = {
     "lines": _linear_sheet,
     "planars": _planar_sheet,
@@ -101,4 +134,6 @@ _SHEETS = {
 
 
 def property_sheet(role: str, data: dict) -> dict:
+    if role in _LOAD_KINDS:
+        return load_sheet(role, data)
     return _SHEETS[role](data)
