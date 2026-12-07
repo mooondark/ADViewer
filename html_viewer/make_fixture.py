@@ -26,6 +26,7 @@ UI = {
     "html_type_support_punctual": "Appuis ponctuels", "html_type_support_linear": "Appuis linéaires",
     "html_type_support_planar": "Appuis surfaciques", "html_type_punctual_load": "Charges ponctuelles",
     "html_type_linear_load": "Charges lineaires", "html_type_planar_load": "Charges surfaciques",
+    "html_type_grid": "Grille",
 }
 UNCHECKED = {6}
 # Image d'un pixel : les vraies icones viennent du viewer (main_window._html_view_icons).
@@ -87,7 +88,7 @@ def main(out, mode="profiles_hidden"):
     viewer.load_punctual_loads(data["punctual_loads"])
     viewer.set_show_punctual_loads(True)
     viewer.set_display_mode(mode)
-    scene = html_export.collect_scene(viewer, loads=True)
+    scene = html_export.collect_scene(viewer, loads=True, grid=True)
     payload = html_export.build_payload(
         viewer, scene, data, fit=False, title="Modèle d'essai", ui=UI, colors=COLORS,
         system_label=lambda node: node["name"], unchecked_systems=UNCHECKED, icons=ICONS, loads_root_label="Chargement",

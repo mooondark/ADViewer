@@ -11,7 +11,7 @@ import {
 } from "./logic.js";
 
 const ROLES = ["lines", "planars", "load_areas", "support_punctual", "support_linear", "support_planar",
-  "punctual_load", "linear_load", "planar_load"];
+  "punctual_load", "linear_load", "planar_load", "grid"];
 const TYPES = { Float32Array, Float64Array, Uint32Array, Int32Array, Uint8Array };
 const VIEWS = {
   front: [[0, -1, 0], [0, 0, 1]],
@@ -528,6 +528,7 @@ function addActor(a, mesh) {
   pd.getPoints().setData(mesh.points, 3);
   const base = makeActor(a, pd);
   base.actor.setPickable(a.pickable);
+  if (a.role === "grid") base.actor.setUseBounds(false);   // repere : hors cadrage, comme dans le viewer Qt
   if (a.edge) base.mapper.setRelativeCoincidentTopologyPolygonOffsetParameters(2, 0);   // defaut de vtk.js
   entries.push({ a, mesh, ...base, ids: mesh.element_index });
 }
@@ -763,6 +764,7 @@ window.ADV = {
     colors: e.pd.getCellData().getScalars()?.getNumberOfTuples() ?? null,
     normals: e.pd.getCellData().getNormals()?.getNumberOfTuples() ?? null,
     highlighted: e.twin.actor.getVisibility() ? e.twin.pd.getNumberOfCells() : 0,
+    useBounds: e.actor.getUseBounds(),
   })),
   // controle : un clic ne doit modifier aucun acteur de base
   baseState: () => entries.map((e) => [e.pd.getMTime(), e.mapper.getMTime(), e.actor.getMTime(), e.mapper.getPopulateSelectionSettings()]),

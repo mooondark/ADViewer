@@ -368,6 +368,14 @@ async function checkPage(browser, file) {
   await page.evaluate(() => ADV.setSystemChecked([2, 0, 0], true));
   assert.equal(await pick("punctual_load:0"), "punctual_load:0");
 
+  // grille : hors cadrage, son type la masque
+  const gridCells = async () => (await counts()).filter((c) => roles.get(c.name) === "grid");
+  assert.ok((await gridCells()).length === 2 && (await gridCells()).every((c) => c.cells > 0 && !c.useBounds));
+  await page.evaluate(() => ADV.setTypeVisible("grid", false));
+  assert.ok((await gridCells()).every((c) => c.cells === 0));
+  await page.evaluate(() => ADV.setTypeVisible("grid", true));
+  assert.ok((await gridCells()).every((c) => c.cells > 0));
+
   // systemes : Structure [0] > Niveau 1 [0,0] (lines:0, lines:1), nom hostile [0,1] (lines:1, planars:0)
   await clickKey("lines:0");
   await page.evaluate(() => ADV.setSystemChecked([0, 0], false));
