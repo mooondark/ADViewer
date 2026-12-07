@@ -22,6 +22,8 @@ CHOSEN = [{"role": "lines", "index": 1}]
 def _host(selected=(), **attributes):
     attributes.setdefault("current_model_data", {"normalized_path": r"C:\x\m.fto"})
     attributes.setdefault("_profiles_worker", None)
+    attributes.setdefault("_loads_worker", None)
+    attributes.setdefault("_loads_debounce_timer", None)
     host = MagicMock(**attributes)
     host.fto_edit.text.return_value = r"C:\autre\champ.fto"
     host.viewer.get_selected_items.return_value = list(selected)
@@ -242,3 +244,17 @@ def test_unchecked_systems_are_read_from_the_structure_branch_only():
 def test_the_loads_option_reaches_the_scene_collection(monkeypatch, flag):
     seen = _export(monkeypatch, _host(html_export_loads=flag))
     assert seen["collect_scene"].call_args.kwargs["loads"] is flag
+
+
+class _Timer:
+    def isActive(self):
+        return True
+
+
+@pytest.mark.parametrize("busy", [{"_loads_worker": object()}, {"_loads_debounce_timer": _Timer()}])
+def test_loads_rebuild_in_progress_refuses_only_when_loads_are_exported(monkeypatch, busy):
+    seen = _export(monkeypatch, _host(CHOSEN, html_export_loads=True, **busy))
+    assert seen["warning"] == [tr_ui("export_html_busy")]
+    assert seen["dialog"] == [] and not seen["write_atomic"].called
+    seen = _export(monkeypatch, _host(CHOSEN, html_export_loads=False, **busy))
+    assert seen["warning"] == [] and seen["write_atomic"].called

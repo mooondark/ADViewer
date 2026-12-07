@@ -5722,7 +5722,11 @@ class MainWindow(QMainWindow):
         if model_data is None:
             QMessageBox.warning(self, title, tr_ui("export_html_no_model"))
             return
-        if self._profiles_worker is not None:
+        # Les acteurs de charges ne suivent un changement de cas ou de type qu'apres leur reconstruction
+        loads_pending = self.html_export_loads and (
+            self._loads_worker is not None
+            or (self._loads_debounce_timer is not None and self._loads_debounce_timer.isActive()))
+        if self._profiles_worker is not None or loads_pending:
             QMessageBox.warning(self, title, tr_ui("export_html_busy"))
             return
 
