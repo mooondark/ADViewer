@@ -160,7 +160,7 @@ def test_success_writes_the_bundled_page_and_reports_it(monkeypatch):
     assert kwargs["system_label"] is host._system_tree_label
     assert kwargs["loads_root_label"] == tr_ui("loads_tree_root")
     assert kwargs["ui"] == {k: tr_ui(k) for k in mw.lang_fr.MSG_UI if k.startswith(("html_page_", "html_type_"))}
-    assert len(kwargs["ui"]) == 27
+    assert len(kwargs["ui"]) == 28
     with open(os.path.join(os.path.dirname(mw.__file__), "html_viewer", "viewer.bundle.js"), encoding="utf-8") as f:
         assert seen["render_html"].call_args.args == (payload, f.read())
     assert seen["write_atomic"].call_args.args == (r"C:\x\out.html", "<html>")
@@ -244,6 +244,12 @@ def test_unchecked_systems_are_read_from_the_structure_branch_only():
 def test_the_loads_option_reaches_the_scene_collection(monkeypatch, flag):
     seen = _export(monkeypatch, _host(html_export_loads=flag))
     assert seen["collect_scene"].call_args.kwargs["loads"] is flag
+
+
+@pytest.mark.parametrize("flag", [False, True])
+def test_the_grid_option_reaches_the_scene_collection(monkeypatch, flag):
+    seen = _export(monkeypatch, _host(html_export_grid=flag))
+    assert seen["collect_scene"].call_args.kwargs["grid"] is flag
 
 
 class _Timer:

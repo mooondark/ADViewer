@@ -108,25 +108,42 @@ def test_html_export_loads_defaults_to_off_and_survives_a_reload(window):
         window.save_config()
 
 
-def test_html_export_dialog_reports_its_checkbox(window):
-    assert mw.HtmlExportOptionsDialog(False, window).get_loads() is False
-    dialog = mw.HtmlExportOptionsDialog(True, window)
-    assert dialog.get_loads() is True and dialog.windowTitle() == mw.tr_ui("html_export_dialog_title")
+def test_html_export_grid_defaults_to_on_and_survives_a_reload(window):
+    assert window.html_export_grid is True
+    assert _saved(window)["general"]["html_export_grid"] == "1"
+    window.html_export_grid = False
+    try:
+        assert _saved(window)["general"]["html_export_grid"] == "0"
+        window.html_export_grid = True
+        window._load_or_create_config()
+        assert window.html_export_grid is False
+    finally:
+        window.html_export_grid = True
+        window.save_config()
+
+
+def test_html_export_dialog_reports_its_checkboxes(window):
+    dialog = mw.HtmlExportOptionsDialog(False, False, window)
+    assert dialog.get_loads() is False and dialog.get_grid() is False
+    dialog = mw.HtmlExportOptionsDialog(True, True, window)
+    assert dialog.get_loads() is True and dialog.get_grid() is True and dialog.windowTitle() == mw.tr_ui("html_export_dialog_title")
 
 
 def test_html_export_dialog_applies_and_saves_the_choice(window, monkeypatch):
     class Accepted:
-        def __init__(self, loads, parent): pass
+        def __init__(self, loads, grid, parent): pass
         def exec(self): return mw.QDialog.Accepted
         def get_loads(self): return True
+        def get_grid(self): return False
     saved = []
     monkeypatch.setattr(mw, "HtmlExportOptionsDialog", Accepted)
     monkeypatch.setattr(window, "save_config", lambda: saved.append(1))
     window.open_html_export_dialog()
     try:
-        assert window.html_export_loads is True and saved == [1]
+        assert window.html_export_loads is True and window.html_export_grid is False and saved == [1]
     finally:
         window.html_export_loads = False
+        window.html_export_grid = True
 
 
 class _Process:

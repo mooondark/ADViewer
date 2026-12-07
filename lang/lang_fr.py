@@ -435,6 +435,7 @@ MSG_UI = {
     "menu_html_export": "Export HTML",
     "html_export_dialog_title": "Options d'export",
     "html_export_loads": "Exporter les charges",
+    "html_export_grid": "Exporter la grille",
     "menu_calc_ef": "Calcul EF",
     "png_export_dialog_title": "Export PNG",
     "png_export_dialog_label": "Échelle du rendu (entier de 1 à 3) :",
@@ -526,6 +527,7 @@ MSG_UI = {
     "html_type_punctual_load": "Charges ponctuelles",
     "html_type_linear_load": "Charges linéaires",
     "html_type_planar_load": "Charges surfaciques",
+    "html_type_grid": "Grille",
     "close_busy_title": "Opération en cours",
     "close_busy_text": "Une opération (calcul, chargement ou export) est encore en cours. Quitter l'interrompra. Quitter quand même ?",
 
