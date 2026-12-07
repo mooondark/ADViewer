@@ -2,7 +2,7 @@
 
 **⚠ La version minimale de l'API est 1.27.1 (version 2027.1) pour utiliser le viewer**
 
-## À paraître
+## 2.29
 
 ### FR
 - Icônes d'export IFC et d'export PNG harmonisées avec celle d'export HTML.
