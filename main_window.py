@@ -521,6 +521,24 @@ class PngExportConfigDialog(QDialog):
         return int(self._scale_spin.value())
 
 
+class HtmlExportOptionsDialog(QDialog):
+    def __init__(self, loads: bool, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr_ui("html_export_dialog_title"))
+        self.setModal(True)
+        layout = QVBoxLayout(self)
+        self._loads = QCheckBox(tr_ui("html_export_loads"))
+        self._loads.setChecked(bool(loads))
+        layout.addWidget(self._loads)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def get_loads(self) -> bool:
+        return self._loads.isChecked()
+
+
 class SceneLightDialog(QDialog):
     """Non modal : chaque changement de valeur applique la lumiere en direct."""
 
@@ -1577,6 +1595,7 @@ class MainWindow(QMainWindow):
         self.view_projection_mode = DEFAULT_VIEW_PROJECTION
         self.png_export_scale = DEFAULT_PNG_EXPORT_SCALE
         self.png_export_mode = DEFAULT_PNG_EXPORT_MODE
+        self.html_export_loads = False
         self.calc_ef_timeout = DEFAULT_CALC_EF_TIMEOUT
         self.calc_btn = None
         self.calc_worker = None
@@ -1725,6 +1744,7 @@ class MainWindow(QMainWindow):
             "view_projection": self.view_projection_mode,
             "png_export_scale": str(self.png_export_scale),
             "png_export_mode": self.png_export_mode,
+            "html_export_loads": "1" if self.html_export_loads else "0",
             "calc_ef_timeout": str(self.calc_ef_timeout),
             "minimap_corner": "bottom_right" if self._is_checked(self.act_minimap_bottom_right) else "bottom_left",
             "minimap_size": "small" if self._is_checked(self.act_minimap_size_small) else "large",
@@ -1830,6 +1850,7 @@ class MainWindow(QMainWindow):
             if loaded_png_mode not in ("multiplier",) + tuple(PNG_EXPORT_RESOLUTIONS.keys()):
                 loaded_png_mode = DEFAULT_PNG_EXPORT_MODE
             self.png_export_mode = loaded_png_mode
+            self.html_export_loads = str(general.get("html_export_loads", "0")).strip().lower() in ("1", "true")
             if not (cfg.has_section("general") and "png_export_mode" in cfg["general"]):
                 config_updated = True
 
@@ -3223,6 +3244,7 @@ class MainWindow(QMainWindow):
     _SETTINGS_DIALOG_ACTIONS = (
         ("act_line_widths", "menu_styles", "open_settings_dialog"),
         ("act_png_export", "menu_png_export", "open_png_export_dialog"),
+        ("act_html_export", "menu_html_export", "open_html_export_dialog"),
         ("act_units", "menu_units", "open_units_dialog"),
         ("act_calc_ef", "menu_calc_ef", "open_calc_ef_dialog"),
         ("act_scene_light", "menu_scene_light", "open_scene_light_dialog"),
@@ -3457,6 +3479,7 @@ class MainWindow(QMainWindow):
                 ]),
                 (r("ribbon_group_export_calc"), [
                     (r("menu_png_export"), self.act_png_export),
+                    (r("menu_html_export"), self.act_html_export),
                     (r("menu_calc_ef"), self.act_calc_ef),
                 ]),
                 (r("menu_configuration"), [
@@ -3508,6 +3531,7 @@ class MainWindow(QMainWindow):
                           (getattr(self, "act_line_widths", None), "settings_styles"),
                           (getattr(self, "act_units", None), "settings_units"),
                           (getattr(self, "act_png_export", None), "settings_png"),
+                          (getattr(self, "act_html_export", None), "export_html"),
                           (getattr(self, "act_calc_ef", None), "settings_calc_ef"),
                           (getattr(self, "act_clip_margin", None), "settings_clip_margin"),
                           (getattr(self, "act_grid", None), "settings_grid"),
@@ -5705,7 +5729,7 @@ class MainWindow(QMainWindow):
         def collect(selection=None):
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
-                return html_export.collect_scene(self.viewer, selection)
+                return html_export.collect_scene(self.viewer, selection, loads=self.html_export_loads)
             finally:
                 QApplication.restoreOverrideCursor()
 
@@ -6806,6 +6830,13 @@ class MainWindow(QMainWindow):
         self.save_config()
         label = tr_ui("png_export_mode_multiplier") if self.png_export_mode == "multiplier" else tr_ui(f"png_export_mode_{self.png_export_mode}")
         self.log(tr_log("png_export_mode_set", label=label))
+
+    def open_html_export_dialog(self):
+        dlg = HtmlExportOptionsDialog(self.html_export_loads, self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        self.html_export_loads = dlg.get_loads()
+        self.save_config()
 
     def open_units_dialog(self):
         dlg = UnitsDialog(self)

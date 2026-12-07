@@ -94,6 +94,41 @@ def test_save_config_does_nothing_while_saving_is_suspended(window):
     assert not os.path.exists(window._config_path())
 
 
+def test_html_export_loads_defaults_to_off_and_survives_a_reload(window):
+    assert window.html_export_loads is False
+    assert _saved(window)["general"]["html_export_loads"] == "0"
+    window.html_export_loads = True
+    try:
+        assert _saved(window)["general"]["html_export_loads"] == "1"
+        window.html_export_loads = False
+        window._load_or_create_config()
+        assert window.html_export_loads is True
+    finally:
+        window.html_export_loads = False
+        window.save_config()
+
+
+def test_html_export_dialog_reports_its_checkbox(window):
+    assert mw.HtmlExportOptionsDialog(False, window).get_loads() is False
+    dialog = mw.HtmlExportOptionsDialog(True, window)
+    assert dialog.get_loads() is True and dialog.windowTitle() == mw.tr_ui("html_export_dialog_title")
+
+
+def test_html_export_dialog_applies_and_saves_the_choice(window, monkeypatch):
+    class Accepted:
+        def __init__(self, loads, parent): pass
+        def exec(self): return mw.QDialog.Accepted
+        def get_loads(self): return True
+    saved = []
+    monkeypatch.setattr(mw, "HtmlExportOptionsDialog", Accepted)
+    monkeypatch.setattr(window, "save_config", lambda: saved.append(1))
+    window.open_html_export_dialog()
+    try:
+        assert window.html_export_loads is True and saved == [1]
+    finally:
+        window.html_export_loads = False
+
+
 class _Process:
     def __init__(self, exit_code=None):
         self.exit_code = exit_code
@@ -472,6 +507,7 @@ def test_reset_between_loads_needs_both_an_open_session_and_results(window, monk
 
 DIALOG_ACTIONS = {
     "act_line_widths": "open_settings_dialog", "act_png_export": "open_png_export_dialog",
+    "act_html_export": "open_html_export_dialog",
     "act_units": "open_units_dialog", "act_calc_ef": "open_calc_ef_dialog",
     "act_scene_light": "open_scene_light_dialog", "act_clip_margin": "open_clip_margin_dialog",
     "act_grid": "open_grid_dialog", "act_api_server": "open_configuration_dialog",

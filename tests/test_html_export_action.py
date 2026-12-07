@@ -156,7 +156,7 @@ def test_success_writes_the_bundled_page_and_reports_it(monkeypatch):
     assert kwargs["icons"] is host._html_view_icons.return_value
     assert kwargs["colors"] == {"panel": "#1", "fg": "#2", "dim": "#3", "accent": "#4", "border": "#5"}
     assert kwargs["system_label"] is host._system_tree_label
-    assert kwargs["unchecked_systems"] is host._unchecked_system_eids.return_value
+    assert kwargs["loads_root_label"] == tr_ui("loads_tree_root")
     assert kwargs["ui"] == {k: tr_ui(k) for k in mw.lang_fr.MSG_UI if k.startswith(("html_page_", "html_type_"))}
     assert len(kwargs["ui"]) == 24
     with open(os.path.join(os.path.dirname(mw.__file__), "html_viewer", "viewer.bundle.js"), encoding="utf-8") as f:
@@ -236,3 +236,9 @@ def test_unchecked_systems_are_read_from_the_structure_branch_only():
     loads = item(None, None, mw.Qt.Unchecked, "loads_root")
     item(loads, 50, mw.Qt.Unchecked, "case")
     assert mw.MainWindow._unchecked_system_eids(host) == {2}
+
+
+@pytest.mark.parametrize("flag", [False, True])
+def test_the_loads_option_reaches_the_scene_collection(monkeypatch, flag):
+    seen = _export(monkeypatch, _host(html_export_loads=flag))
+    assert seen["collect_scene"].call_args.kwargs["loads"] is flag
