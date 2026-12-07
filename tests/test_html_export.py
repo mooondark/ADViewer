@@ -16,6 +16,7 @@ import vtk
 from vtk.util.numpy_support import vtk_to_numpy
 
 import clip_box
+import grid
 import html_export
 from test_wire3d_mode import _scene_widget
 from load_lines import LoadLines
@@ -125,6 +126,44 @@ def _load_actor(w, indexes, x=0.0):
     for i, index in enumerate(indexes):
         lines.add_arrow((x + 3 * i, 1, 0), (0, 0, 1), 1.0, 0.2, index)
     return _actor(w, lines.to_polydata())
+
+
+def _grid_viewer():
+    w = _viewer()
+    w._lines_actor = _actor(w, w._build_lines_polydata(BARS))
+    base = {"x": (0.0, 4.0), "y": (0.0, 4.0), "z": 0.0}
+    w._grid_actors = [_actor(w, grid.build_polydata(base, 1.0, 1.0, major)) for major in (False, True)]
+    return w
+
+
+def test_grid_is_collected_only_when_asked_and_visible():
+    w = _grid_viewer()
+    assert not any(e["role"] == "grid" for e in html_export.collect_scene(w))
+    entries = [e for e in html_export.collect_scene(w, grid=True) if e["role"] == "grid"]
+    assert len(entries) == 2
+    assert all(not e["pickable"] and not e["element_index"].any() for e in entries)
+    for actor in w._grid_actors:
+        actor.SetVisibility(False)
+    assert not any(e["role"] == "grid" for e in html_export.collect_scene(w, grid=True))
+
+
+def test_grid_is_kept_when_exporting_a_selection():
+    w = _grid_viewer()
+    whole = [e for e in html_export.collect_scene(w, grid=True) if e["role"] == "grid"]
+    scene = html_export.collect_scene(w, {("lines", 0)}, grid=True)
+    kept = [e for e in scene if e["role"] == "grid"]
+    assert [_cell_count(e) for e in kept] == [_cell_count(e) for e in whole]
+
+
+def test_payload_nodes_ignore_the_grid_role():
+    w = _grid_viewer()
+    scene = html_export.collect_scene(w, grid=True)
+    model_data = {"line_properties": [{"type_label": "B"}] * 3}
+    payload = html_export.build_payload(
+        w, scene, model_data, fit=True, title="T", ui=UI, colors=COLORS, system_label=lambda n: "",
+    )
+    keys = json.loads(_unpack(payload["data"]))["nodeKeys"]
+    assert keys and not any(k.startswith("grid") for k in keys)
 
 
 def test_loads_are_left_out_unless_asked():

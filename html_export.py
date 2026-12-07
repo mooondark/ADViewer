@@ -221,6 +221,14 @@ def _displayed_polydata(viewer, actor, name, role, selection):
     if not polydata.GetNumberOfCells():
         return None
 
+    if role == "grid":   # repere : ni selection ni coupe, un seul index factice
+        index = vtk.vtkIntArray()
+        index.SetName(viewer.ELEMENT_INDEX_ARRAY)
+        index.SetNumberOfTuples(polydata.GetNumberOfCells())
+        index.FillComponent(0, 0)
+        polydata.GetCellData().AddArray(index)
+        return polydata
+
     # Les scalaires des profils portent le surlignage de selection : couleurs de base.
     if name == "_profiles_actor":
         colors = None if viewer._display_mode == "profiles_wire" else viewer._profiles_base_colors
@@ -288,8 +296,9 @@ def _geometry(viewer, polydata):
     }
 
 
-def collect_scene(viewer, selection: set[tuple[str, int]] | None = None, loads: bool = False) -> list[dict]:
-    """Une entree par acteur visible ; selection = {(role, index)}, None = tout ; loads : y compris les charges."""
+def collect_scene(viewer, selection: set[tuple[str, int]] | None = None, loads: bool = False,
+                  grid: bool = False) -> list[dict]:
+    """Une entree par acteur visible ; selection = {(role, index)}, None = tout ; loads : y compris les charges ; grid : y compris la grille."""
     scene = []
 
     def add(actor, name, role, pickable):
@@ -325,11 +334,14 @@ def collect_scene(viewer, selection: set[tuple[str, int]] | None = None, loads: 
         for kind in _LOAD_KINDS:
             for i, actor in enumerate(getattr(viewer, f"_{kind}_load_actors")):
                 add(actor, f"_{kind}_load_actors[{i}]", f"{kind}_load", True)
+    if grid:
+        for i, actor in enumerate(viewer._grid_actors):
+            add(actor, f"_grid_actors[{i}]", "grid", False)
     return scene
 
 
 def present_items(scene: list[dict]) -> set[tuple[str, int]]:
-    return {(entry["role"], int(i)) for entry in scene for i in np.unique(entry["element_index"])}
+    return {(entry["role"], int(i)) for entry in scene if entry["role"] != "grid" for i in np.unique(entry["element_index"])}
 
 
 _NODE_LISTS = {
