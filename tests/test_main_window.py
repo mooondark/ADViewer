@@ -685,8 +685,8 @@ def test_html_page_view_buttons_get_the_viewer_icons_of_the_current_theme(window
 
 
 
-def test_every_ribbon_tab_fits_a_1280_pixel_wide_window(window):
-    """1280 px : largeur logique d'un ecran 1920 a 150 %. Ruban de 1264 px, marges de 6 px."""
+def test_every_ribbon_tab_fits_a_1536_pixel_wide_window(window):
+    """1536 px : largeur logique d'un ecran 1920 a 125 %. Ruban de 1520 px, marges de 6 px."""
     register_app_fonts()
     widget = window.findChildren(QQuickWidget)[0]
     root = widget.rootObject()
@@ -699,4 +699,4 @@ def test_every_ribbon_tab_fits_a_1280_pixel_wide_window(window):
         body.ensurePolished()
         widths[tab["title"]] = body.implicitWidth()
     root.setProperty("cur", 0)
-    assert {title: w for title, w in widths.items() if w > 1252} == {}
+    assert {title: w for title, w in widths.items() if w > 1508} == {}

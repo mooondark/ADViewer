@@ -743,3 +743,19 @@ def test_every_page_role_has_a_label_in_both_languages():
     assert "linear_load" in roles
     for role in roles:
         assert f"html_type_{role}" in fr.MSG_UI and f"html_type_{role}" in en.MSG_UI
+
+
+def test_load_branch_keeps_the_order_of_the_load_tree():
+    model = _loads_model(load_tree=[
+        {"name": "Q", "eid": 20, "cases": [{"eid": 9, "user_id": 3, "name": "Q1"}, {"eid": 2, "user_id": 4, "name": "Q2"}]},
+        {"name": "G", "eid": 10, "cases": [{"eid": 11, "user_id": 1, "name": "G"}]},
+    ])
+    model["punctual_loads"] = [{"load_case_eid": 9}, {"load_case_eid": 2}, {"load_case_eid": 11}]
+    tree, direct = html_export.with_load_branch({}, {}, model, "Chargement")
+    families = tree["nodes"]["loads"]["children"]
+    assert [tree["nodes"][k]["name"] for k in families] == ["Q", "G"]
+    assert [tree["nodes"][k]["name"] for k in tree["nodes"][families[0]]["children"]] == ["3 - Q1", "4 - Q2"]
+    scene = [{"role": "punctual_load", "element_index": np.array([0, 1, 2])}]
+    branch = html_export.systems_payload(tree, direct, html_export.present_items(scene), lambda n: n["name"])
+    (root,) = branch
+    assert [f["label"] for f in root["children"]] == ["Q", "G"]

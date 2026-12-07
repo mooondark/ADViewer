@@ -391,7 +391,9 @@ def systems_payload(systems_tree: dict, direct_items: dict, present: set, label,
     nodes = systems_tree.get("nodes") or {}
 
     def children_of(eid):
-        return [c for c in sorted(nodes[eid].get("children") or []) if c in nodes]   # ordre de l'arbre du viewer
+        children = nodes[eid].get("children") or []
+        # systemes : ordre de l'arbre du viewer ; branche Chargement (cles en chaine) : ordre de load_tree
+        return [c for c in (children if isinstance(eid, str) else sorted(children)) if c in nodes]
 
     def state(eid):
         # Qt.ItemIsAutoTristate : seules les feuilles ont un etat propre
@@ -420,7 +422,7 @@ def systems_payload(systems_tree: dict, direct_items: dict, present: set, label,
 
 def load_case_node_key(case_eid) -> str:
     """Cle du noeud d'un cas de charge dans l'arbre de la page (chaine : pas de conflit avec les EID de systemes)."""
-    return "case:%012d" % int(case_eid)
+    return "case:%d" % int(case_eid)
 
 
 def with_load_branch(systems_tree: dict, direct_items: dict, model_data: dict, root_label: str) -> tuple[dict, dict]:
@@ -448,7 +450,7 @@ def with_load_branch(systems_tree: dict, direct_items: dict, model_data: dict, r
                 if load.get("load_case_eid") == case["eid"]
             ]
             cases.append(key)
-        key = "family:%012d" % int(family["eid"])
+        key = "family:%d" % int(family["eid"])
         add(key, family["name"], cases)
         families.append(key)
     add("loads", root_label, families)

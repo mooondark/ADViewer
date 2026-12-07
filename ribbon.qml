@@ -62,7 +62,7 @@ Rectangle {
                                     property bool isCheck: !!modelData.check
                                     property bool isRadios: !!modelData.radios
                                     property bool plain: !isSlider && !isCheck && !isRadios
-                                    width: isSlider ? 170 : (isRadios ? modelData.w : isCheck ? chkText.implicitWidth + 44 : Math.max(54, Math.min(lblM.width, 64) + 7))
+                                    width: isSlider ? 170 : (isRadios ? modelData.w : isCheck ? chkText.implicitWidth + 44 : Math.max(54, Math.min(lblM.width, 80) + 10))
                                     height: 70
                                     TextMetrics { id: lblM; text: !cell.plain ? "" : modelData.label; font.family: "Be Vietnam Pro"; font.pixelSize: 12 }
 
@@ -88,7 +88,7 @@ Rectangle {
                                             id: lbl
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             y: 36
-                                            width: Math.min(lblM.width + 6, 70)
+                                            width: Math.min(lblM.width + 6, 80)
                                             wrapMode: Text.WordWrap
                                             horizontalAlignment: Text.AlignHCenter
                                             text: !cell.plain ? "" : modelData.label

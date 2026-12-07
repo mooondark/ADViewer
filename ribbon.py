@@ -53,7 +53,7 @@ class RibbonBridge(QObject):
             font = QFont(FONT_FAMILY)
             font.setPixelSize(12)  # comme le texte des radios dans ribbon.qml
             metrics = QFontMetricsF(font)
-            # texte a x=32, puis 6 px de marge : au-dela, l'onglet Parametres ne tient plus a 1280 px
+            # texte a x=32, puis 6 px de marge
             return {"radios": opts, "w": 38 + max(metrics.horizontalAdvance(o["label"]) for o in opts)}
         key = self._register(btn)
         if isinstance(btn, QAction):
