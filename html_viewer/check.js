@@ -376,6 +376,9 @@ async function checkPage(browser, file) {
   await page.evaluate(() => ADV.setTypeVisible("grid", true));
   assert.ok((await gridCells()).every((c) => c.cells > 0));
 
+  const clip = await page.evaluate(() => ADV.clipInfo());
+  assert.ok(clip.far >= clip.max - 1e-6, JSON.stringify(clip));   // le plan proche est borne par vtk (1 % du lointain)
+
   // systemes : Structure [0] > Niveau 1 [0,0] (lines:0, lines:1), nom hostile [0,1] (lines:1, planars:0)
   await clickKey("lines:0");
   await page.evaluate(() => ADV.setSystemChecked([0, 0], false));

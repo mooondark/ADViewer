@@ -88,6 +88,9 @@ def main(out, mode="profiles_hidden"):
     viewer.load_punctual_loads(data["punctual_loads"])
     viewer.set_show_punctual_loads(True)
     viewer.set_display_mode(mode)
+    # grille bien plus grande que le modele : sa profondeur depasse celle des elements (controle de la plage de decoupe)
+    viewer._grid_base = {**viewer._grid_base, "x": (-60.0, 70.0), "y": (-60.0, 70.0)}
+    viewer._rebuild_grid()
     scene = html_export.collect_scene(viewer, loads=True, grid=True)
     payload = html_export.build_payload(
         viewer, scene, data, fit=False, title="Modèle d'essai", ui=UI, colors=COLORS,

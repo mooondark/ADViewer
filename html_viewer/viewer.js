@@ -382,8 +382,22 @@ function setView(name) {
   render();
 }
 
+// La grille est hors cadrage : ses limites sont ajoutees ici, sinon ses parties eloignees sont coupees.
+function clipRange() {
+  const b = renderer.computeVisiblePropBounds();
+  for (const e of entries) {
+    if (e.a.role !== "grid" || !e.actor.getVisibility()) continue;
+    const g = e.actor.getBounds();
+    for (let k = 0; k < 3; k++) {
+      b[2 * k] = Math.min(b[2 * k], g[2 * k]);
+      b[2 * k + 1] = Math.max(b[2 * k + 1], g[2 * k + 1]);
+    }
+  }
+  renderer.resetCameraClippingRange(b);
+}
+
 function moved() {
-  renderer.resetCameraClippingRange();
+  clipRange();
   render();
 }
 
@@ -712,7 +726,7 @@ async function init() {
   camera.setParallelScale(c.parallelScale);
   camera.setViewAngle(c.viewAngle);
   if (c.fit) renderer.resetCamera();
-  else renderer.resetCameraClippingRange();
+  else clipRange();
 
   buildPanels();
   for (const button of document.querySelectorAll("[data-view], [data-measure]")) {
@@ -757,6 +771,21 @@ window.ADV = {
     return index < 0 ? null : nodeAt(index);
   },
   measurement: () => ({ mode: measureMode, points: measurePoints.map(nodeAt) }),
+  // controle : la plage de decoupe couvre-t-elle toute la grille (profondeur de ses coins le long de la visee) ?
+  clipInfo: () => {
+    clipRange();
+    const camera = renderer.getActiveCamera();
+    const [near, far] = camera.getClippingRange();
+    const o = camera.getPosition(), d = camera.getDirectionOfProjection();
+    const depths = [];
+    for (const e of entries.filter((x) => x.a.role === "grid")) {
+      const g = e.actor.getBounds();
+      for (const x of [g[0], g[1]]) for (const y of [g[2], g[3]]) for (const z of [g[4], g[5]]) {
+        depths.push((x - o[0]) * d[0] + (y - o[1]) * d[1] + (z - o[2]) * d[2]);
+      }
+    }
+    return { near, far, min: Math.min(...depths), max: Math.max(...depths) };
+  },
   counts: () => entries.map((e) => ({
     name: e.a.name,
     cells: e.pd.getNumberOfCells(),
