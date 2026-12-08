@@ -7,6 +7,7 @@ import numpy as np
 import vtk
 
 import display_units as du
+import viewer_config as _cfg
 from viewer_config import tr_ui
 
 
@@ -62,6 +63,7 @@ _SNAP_RADIUS = 12  # pixels, comme le viewer HTML
 _POINT_RADIUS = 4  # pixels, comme le cercle plein du viewer HTML
 _HOVER_RADIUS = 8  # pixels, anneau du noeud survole
 _CIRCLE_SEGMENTS = 24
+_TEXT_HALO = 4  # pixels de marge autour du texte, couleur du fond
 _TEXT_OFFSET = {"distance": 8, "angle": 14}  # pixels au-dessus du point, comme le viewer HTML
 
 
@@ -186,6 +188,9 @@ class MeasureController:
         prop.SetColor(*viewer.selection_color)
         prop.SetFontSize(16)
         prop.SetBold(True)
+        prop.SetBackgroundOpacity(1.0)   # fond opaque : la ligne ne traverse pas le texte (halo du viewer HTML)
+        prop.SetFrame(True)
+        prop.SetFrameWidth(_TEXT_HALO)
         prop.SetJustificationToCentered()
         prop.SetVerticalJustificationToBottom()
         self._actors = [line, placed, hover, text]
@@ -193,6 +198,8 @@ class MeasureController:
         for actor in self._actors:
             actor.SetPickable(False)
             actor.SetVisibility(False)
+        # ordre de dessin : ligne, texte (son fond masque la ligne), puis points par-dessus
+        for actor in (line, text, placed, hover):
             viewer.renderer.AddViewProp(actor)
         viewer.renderer.AddObserver("StartEvent", lambda *_: self.on_render_start())
 
@@ -241,6 +248,8 @@ class MeasureController:
             for actor in (line, placed, hover):
                 actor.GetProperty().SetColor(*viewer.selection_color)
             text.GetTextProperty().SetColor(*viewer.selection_color)
+            text.GetTextProperty().SetBackgroundColor(*_cfg.VTK_BG)
+            text.GetTextProperty().SetFrameColor(*_cfg.VTK_BG)
             complete = self.mode is not None and len(self.points) == _POINTS_NEEDED[self.mode]
             self._fill_line(self._line_pd, self.points)
             if complete:

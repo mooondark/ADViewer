@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 import pytest
+import viewer_config
 
 from measure import angle_at, delta, distance3, nearest_node, project_all
 
@@ -244,3 +245,17 @@ def test_snap_symbols_are_circles_centered_on_the_nodes():
     assert ring.GetNumberOfPoints() == 24
     assert all(math.hypot(ring.GetPoint(i)[0] - hx, ring.GetPoint(i)[1] - hy) == pytest.approx(8) for i in range(24))
     assert c._hover_pd.GetNumberOfLines() == 24 and c._placed_pd.GetNumberOfPolys() == 24
+
+
+def test_text_has_an_opaque_background_in_the_view_color():
+    w, c = _ctl("distance", [(0, 0, 0), (4, 0, 0)])
+    _click(w, c, (0, 0))
+    _click(w, c, (4, 0))
+    prop = c._actors[3].GetTextProperty()
+    assert prop.GetBackgroundOpacity() == 1.0
+    assert prop.GetBackgroundColor() == pytest.approx(tuple(viewer_config.VTK_BG))
+    assert prop.GetFrameColor() == pytest.approx(tuple(viewer_config.VTK_BG))
+    # points dessinés après le texte : ils restent visibles sur une cote courte
+    props = list(w.renderer.GetViewProps())
+    line, placed, hover, text = c._actors
+    assert props.index(line) < props.index(text) < props.index(placed) < props.index(hover)
