@@ -276,6 +276,18 @@ def test_ribbon_has_every_tab_in_order_and_hides_the_driven_widgets(window):
     assert not window.fit_btn.isVisible() and not window.transparency_slider.isVisible()
 
 
+def test_tools_tab_has_cad_group_between_display_and_calc(window):
+    tools = next(t for t in window.ribbon.bridge.model if t["title"] == tr_ui("ribbon_tab_tools"))
+    groups = [g["title"] for g in tools["groups"]]
+    assert groups == [tr_ui(k) for k in ("ribbon_group_display", "ribbon_group_cad", "ribbon_group_calc")]
+    cad = tools["groups"][1]["items"]
+    assert [i["id"] for i in cad] == [_key(window, window.measure_distance_btn), _key(window, window.measure_angle_btn)]
+    for theme in ("light", "dark"):
+        window.apply_theme(theme)
+        assert not window._make_view_icon("measure_distance").isNull()
+        assert not window._make_view_icon("measure_angle").isNull()
+
+
 def test_a_ribbon_click_drives_the_real_button(window):
     assert not window.zoom_window_btn.isChecked()
     window.ribbon.bridge.trigger(_key(window, window.zoom_window_btn))

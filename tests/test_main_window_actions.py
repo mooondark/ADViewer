@@ -258,3 +258,23 @@ def test_an_unknown_load_failure_is_logged_line_by_line(text):
     mw.MainWindow.on_model_error(host, f"  {text}  ")
     host._populate_results_case_combination_combo.assert_called_once_with([])
     assert _logged(host) == [(tr_err("load_error"), "error")] + [(line, "error") for line in text.splitlines()]
+
+
+# --- outils de mesure --------------------------------------------------------
+def test_measure_button_toggles_viewer_mode():
+    from PySide6.QtWidgets import QPushButton
+    host = MagicMock()
+    mw.MainWindow.on_measure_toggled(host, "distance", True)
+    host.viewer.set_measure_mode.assert_called_once_with("distance")
+    mw.MainWindow.on_measure_toggled(host, "distance", False)
+    host.viewer.set_measure_mode.assert_called_with(None)
+
+    app = mw.QApplication.instance() or mw.QApplication([])
+    host.measure_distance_btn, host.measure_angle_btn = QPushButton(), QPushButton()
+    for btn in (host.measure_distance_btn, host.measure_angle_btn):
+        btn.setCheckable(True)
+    host.measure_distance_btn.setChecked(True)
+    host.viewer.set_measure_mode.reset_mock()
+    mw.MainWindow._sync_measure_buttons(host, "angle")
+    assert host.measure_angle_btn.isChecked() and not host.measure_distance_btn.isChecked()
+    host.viewer.set_measure_mode.assert_not_called()

@@ -1579,6 +1579,8 @@ class MainWindow(QMainWindow):
         self.minimap_btn = None
         self.clip_btn = None
         self.frame_btn = None
+        self.measure_distance_btn = None
+        self.measure_angle_btn = None
         self.shortcut_window_select = None
         self.zoom_window_btn = None
         self.shortcut_zoom_window = None
@@ -3071,6 +3073,8 @@ class MainWindow(QMainWindow):
             (self.window_select_btn, "window_select"),
             (self.minimap_btn,     "map"),
             (self.clip_btn,        "coupe"),
+            (self.measure_distance_btn, "measure_distance"),
+            (self.measure_angle_btn, "measure_angle"),
             (self.frame_btn,       "frame_tool"),
             (self.camera_btn,      "camera"),
             (self.invert_btn,      "inverse"),
@@ -3487,6 +3491,10 @@ class MainWindow(QMainWindow):
                     (r("ribbon_light"), self.scene_light_btn),
                     (r("ribbon_camera"), self.camera_btn),
                 ]),
+                (r("ribbon_group_cad"), [
+                    (r("ribbon_distance"), self.measure_distance_btn),
+                    (r("ribbon_angle"), self.measure_angle_btn),
+                ]),
                 (r("ribbon_group_calc"), [
                     (r("ribbon_calc"), self.calc_btn),
                 ]),
@@ -3743,6 +3751,18 @@ class MainWindow(QMainWindow):
         self._setup_view_button(self.frame_btn, "frame_tool", tr_ui("tooltip_clip_frame"))
         self.frame_btn.toggled.connect(self.on_clip_frame_toggled)
 
+        self.measure_distance_btn = QPushButton()
+        self.measure_distance_btn.setCheckable(True)
+        self.measure_distance_btn.setProperty("iconOnly", True)
+        self._setup_view_button(self.measure_distance_btn, "measure_distance", tr_ui("tooltip_measure_distance"))
+        self.measure_distance_btn.toggled.connect(lambda checked: self.on_measure_toggled("distance", checked))
+
+        self.measure_angle_btn = QPushButton()
+        self.measure_angle_btn.setCheckable(True)
+        self.measure_angle_btn.setProperty("iconOnly", True)
+        self._setup_view_button(self.measure_angle_btn, "measure_angle", tr_ui("tooltip_measure_angle"))
+        self.measure_angle_btn.toggled.connect(lambda checked: self.on_measure_toggled("angle", checked))
+
         sc_clip = QShortcut(QKeySequence("Alt+C"), self)
         sc_clip.setContext(Qt.ApplicationShortcut)
         sc_clip.activated.connect(self.clip_btn.toggle)
@@ -3921,6 +3941,7 @@ class MainWindow(QMainWindow):
         self.viewer.windowSelectModeChanged.connect(self._sync_window_select_button)
         self.viewer.windowSelectionDone.connect(self._log_selection_summary)
         self.viewer.zoomWindowModeChanged.connect(self._sync_zoom_window_button)
+        self.viewer.measureModeChanged.connect(self._sync_measure_buttons)
         self.viewer.flightModeChanged.connect(self._sync_flight_button)
         self.viewer.contextMenuRequested.connect(self.show_viewer_context_menu)
         self.viewer.flightModeChanged.connect(self._on_flight_mode_shortcut_guard)
@@ -6539,6 +6560,17 @@ class MainWindow(QMainWindow):
             btn.setChecked(bool(active))
             btn.blockSignals(False)
 
+    def on_measure_toggled(self, mode: str, checked: bool):
+        if self.viewer is not None:
+            self.viewer.set_measure_mode(mode if checked else None)
+
+    def _sync_measure_buttons(self, mode: str):
+        for btn, m in ((self.measure_distance_btn, "distance"), (self.measure_angle_btn, "angle")):
+            if btn is not None and btn.isChecked() != (mode == m):
+                btn.blockSignals(True)
+                btn.setChecked(mode == m)
+                btn.blockSignals(False)
+
     def _sync_zoom_window_button(self, active: bool):
         btn = self.zoom_window_btn
         if btn is not None and btn.isChecked() != bool(active):
@@ -7633,6 +7665,7 @@ class MainWindow(QMainWindow):
             self.view_front_btn, self.view_left_btn, self.view_top_btn, self.view_iso_btn,
             self.filter_btn, self.clear_filter_btn, self.isolate_btn, self.camera_btn, self.invert_btn, self.scene_light_btn,
             self.window_select_btn, self.flight_btn, self.minimap_btn, self.clip_btn, self.frame_btn,
+            self.measure_distance_btn, self.measure_angle_btn,
             self.transparency_slider, self.profiles_transparency_slider,
             self.api_on_btn, self.api_off_btn, self.api_restart_btn,
             self.chk_lines, self.chk_planars, self.chk_load_areas,

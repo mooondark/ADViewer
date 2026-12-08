@@ -7,10 +7,12 @@
 ### FR
 - Export HTML : option « Exporter également le rendu filaire », cochée par défaut. Depuis un mode profilés, deux boutons à droite de la page basculent entre profilés et faces cachées.
 - Export HTML : option « Charges masquées à l'ouverture de la page », cochée par défaut : les cases de types de charges sont décochées au chargement.
+- Outils de mesure Distance et Angle dans le viewer (onglet Outils, groupe CAO), accroches aux nœuds.
 
 ### EN
 - HTML export: "Also export the wireframe rendering" option, on by default. From a profiles mode, two buttons on the right of the page switch between profiles and hidden faces.
 - HTML export: "Loads hidden when the page opens" option, on by default: the load type boxes are unchecked when the page loads.
+- Distance and Angle measurement tools in the viewer (Tools tab, CAD group), snapping to nodes.
 
 ## 2.29
 
