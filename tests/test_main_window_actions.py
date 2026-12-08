@@ -278,3 +278,35 @@ def test_measure_button_toggles_viewer_mode():
     mw.MainWindow._sync_measure_buttons(host, "angle")
     assert host.measure_angle_btn.isChecked() and not host.measure_distance_btn.isChecked()
     host.viewer.set_measure_mode.assert_not_called()
+
+
+def test_sync_measure_buttons_refreshes_the_ribbon():
+    from PySide6.QtWidgets import QPushButton
+    host = MagicMock()
+    host.measure_distance_btn, host.measure_angle_btn = QPushButton(), QPushButton()
+    for btn in (host.measure_distance_btn, host.measure_angle_btn):
+        btn.setCheckable(True)
+    host.measure_distance_btn.setChecked(True)
+    mw.MainWindow._sync_measure_buttons(host, "")
+    assert not host.measure_distance_btn.isChecked()
+    host.ribbon.bridge.refresh.assert_called()
+
+
+def test_units_change_refreshes_active_measure_text():
+    host = MagicMock()
+    host.current_model_data = None
+    host.viewer._measure.mode = "distance"
+    mw.MainWindow._refresh_after_units_change(host)
+    host.viewer._measure.refresh.assert_called_once_with()
+    host.viewer._measure.refresh.reset_mock()
+    host.viewer._measure.mode = None
+    mw.MainWindow._refresh_after_units_change(host)
+    host.viewer._measure.refresh.assert_not_called()
+
+
+def test_profiles_build_result_invalidates_measure_nodes():
+    host = MagicMock()
+    host._finish_profiles_worker.return_value = None
+    host._profiles_worker._mode = "profiles_full"
+    mw.MainWindow._on_profiles_build_ready(host, "PD")
+    host.viewer._measure.invalidate.assert_called_once_with()

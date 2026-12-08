@@ -102,7 +102,32 @@ def test_measure_press_does_not_select_but_orbits():
     w.signals.clear()
     _click(w, 100, 100)
     assert "select" not in w.signals and "orbit" in w.signals
-    assert w._selected_items == []
+
+
+def test_measure_click_on_pickable_element_keeps_selection():
+    w = _viewer()
+    del w._on_selection_press   # vraie methode de la classe
+    w._selected_items = [{"role": "lines", "index": 7}]
+    picked = []
+    w._pick_selection_candidates = lambda x, y: picked.append((x, y)) or [{"role": "lines", "index": 0}]
+    w.set_measure_mode("distance")
+    _click(w, 100, 100)
+    assert w._selected_items == [{"role": "lines", "index": 7}] and picked == []
+
+
+def test_mouse_move_rerenders_only_when_hover_changes():
+    w = _viewer()
+    w.set_measure_mode("distance")
+    renders = []
+    w._measure.refresh = lambda: renders.append(1)
+    x, y = _screen_xy(w, NODES[0])
+    w.interactor.pos[:] = [x, y]
+    w._on_measure_mouse_move(None, None)
+    w._on_measure_mouse_move(None, None)
+    assert w._measure.hover == (0.0, 0.0, 0.0) and renders == [1]
+    w.interactor.pos[:] = [0, 299]
+    w._on_measure_mouse_move(None, None)
+    assert w._measure.hover is None and renders == [1, 1]
 
 
 def test_escape_exits_measure_mode():
@@ -122,11 +147,12 @@ def test_measure_mode_signal_emits_mode_and_empty():
 
 
 def test_activating_other_modes_turns_measure_off():
-    for activate in (w_ for w_ in ("set_flight_mode", "set_window_select_mode", "set_zoom_window_mode")):
+    for activate in ("set_flight_mode", "set_window_select_mode", "set_zoom_window_mode"):
         w = _viewer()
         w.set_measure_mode("distance")
         getattr(w, activate)(True)
-        assert w._measure.mode is None and w.signals[-1] != "distance" and "" in w.signals
+        measure_signals = [s for s in w.signals if s in ("distance", "angle", "")]
+        assert w._measure.mode is None and measure_signals == ["distance", ""]
 
 
 def test_activating_measure_turns_other_modes_off():
@@ -141,6 +167,31 @@ def test_activating_measure_turns_other_modes_off():
     w.set_zoom_window_mode(True)
     w.set_measure_mode("angle")
     assert not w._zoom_window_mode and w._measure.mode == "angle"
+
+
+def test_init_wires_clip_box_change_to_the_viewer_handler():
+    import viewer_widget
+    src = __import__("inspect").getsource(viewer_widget.VTKViewerWidget.__init__)
+    assert "_clip.on_box_changed = self._on_clip_box_changed" in src
+
+
+def test_hiding_lines_invalidates_measure_nodes():
+    w = _viewer()
+    w._apply_visibility_state = lambda: None
+    w._sync_minimap_visibility = lambda: None
+    w.set_measure_mode("distance")
+    _click(w, *_screen_xy(w, NODES[0]))
+    assert w._measure._cache is not None and w._measure.points
+    w.set_show_lines(False)
+    assert w._measure._cache is None and w._measure.points == []
+
+
+def test_activating_measure_focuses_the_view():
+    w = _viewer()
+    focused = []
+    w.vtk_widget.setFocus = lambda: focused.append(1)
+    w.set_measure_mode("distance")
+    assert focused == [1]
 
 
 def test_rebuild_and_clip_change_clear_measure():

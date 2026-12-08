@@ -2723,6 +2723,7 @@ class VTKViewerWidget(QFrame):
         self._measure_press = None
         self._measure.set_mode(mode)
         if mode:
+            self.vtk_widget.setFocus()  # pour que Echap marche juste apres le clic ruban
             self.vtk_widget.setCursor(Qt.CrossCursor)
         else:
             self.vtk_widget.unsetCursor()
@@ -3750,6 +3751,7 @@ class VTKViewerWidget(QFrame):
         """Helper commun : met a jour un attribut de visibilite et applique l'etat."""
         setattr(self, attr, visible)
         self._apply_visibility_state()
+        self._measure.invalidate()  # les noeuds accrochables dependent de la visibilite
 
     def _sync_minimap_visibility(self):
         self._minimap.apply_visibility(

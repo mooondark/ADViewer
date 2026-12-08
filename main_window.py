@@ -6570,6 +6570,8 @@ class MainWindow(QMainWindow):
                 btn.blockSignals(True)
                 btn.setChecked(mode == m)
                 btn.blockSignals(False)
+        if getattr(self, "ribbon", None) is not None:
+            self.ribbon.bridge.refresh()  # blockSignals : le ruban ne sait pas que l'etat a change
 
     def _sync_zoom_window_button(self, active: bool):
         btn = self.zoom_window_btn
@@ -6937,6 +6939,8 @@ class MainWindow(QMainWindow):
         self._refresh_after_units_change()
 
     def _refresh_after_units_change(self):
+        if self.viewer is not None and self.viewer._measure.mode:
+            self.viewer._measure.refresh()
         md = self.current_model_data
         if not isinstance(md, dict):
             return
@@ -7496,6 +7500,7 @@ class MainWindow(QMainWindow):
         if self.viewer is not None and mode is not None:
             self.viewer._display_mode = mode
             self.viewer._apply_profiles_build_result(base_pd)
+            self.viewer._measure.invalidate()
             self.viewer._rebuild_planar_faces_actor()
             self.viewer._apply_visibility_state()
             self.viewer.render_window.Render()

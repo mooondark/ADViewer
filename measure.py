@@ -30,6 +30,8 @@ def angle_at(a, b, c):
 def project_all(points, matrix, width, height):
     """(n, 3) -> x, y en pixels (origine en haut a gauche), profondeur ; NaN si w <= 0."""
     p = np.asarray(points, dtype=float).reshape(-1, 3)
+    if width <= 0 or height <= 0:
+        return np.full((len(p), 3), np.nan)
     m = np.asarray(matrix, dtype=float)
     clip = np.hstack([p, np.ones((len(p), 1))]) @ m.T
     w = clip[:, 3]
@@ -76,19 +78,19 @@ class MeasureController:
         self.points, self.hover = [], None
         if mode is not None and self._actors is None:
             self._create_actors()
-        self._refresh()
+        self.refresh()
 
     def invalidate(self):
         self._cache = None
         self.points, self.hover = [], None
         if self.mode is not None:
-            self._refresh()
+            self.refresh()
 
     def on_mouse_move(self, x, y):
         node = self._snap(x, y)
         if node != self.hover:
             self.hover = node
-            self._refresh()
+            self.refresh()
 
     def on_click(self, x, y):
         node = self._snap(x, y)
@@ -97,7 +99,7 @@ class MeasureController:
         if len(self.points) == _POINTS_NEEDED[self.mode]:
             self.points = []
         self.points.append(node)
-        self._refresh()
+        self.refresh()
 
     def _nodes(self):
         if self._cache is None:
@@ -110,7 +112,7 @@ class MeasureController:
     def _project(self, points):
         ren = self.viewer.renderer
         width, height = ren.GetSize()
-        m = ren.GetActiveCamera().GetCompositeProjectionTransformMatrix(width / height, -1, 1)
+        m = ren.GetActiveCamera().GetCompositeProjectionTransformMatrix(ren.GetTiledAspectRatio(), -1, 1)
         matrix = [[m.GetElement(i, j) for j in range(4)] for i in range(4)]
         return project_all(points, matrix, width, height), height
 
@@ -206,10 +208,13 @@ class MeasureController:
             pd.SetVerts(cells)
         pd.Modified()
 
-    def _refresh(self):
+    def refresh(self):
         viewer = self.viewer
         if self._actors is not None:
             line, placed, hover, text = self._actors
+            for actor in (line, placed, hover):
+                actor.GetProperty().SetColor(*viewer.selection_color)
+            text.GetTextProperty().SetColor(*viewer.selection_color)
             complete = self.mode is not None and len(self.points) == _POINTS_NEEDED[self.mode]
             self._fill(self._line_pd, self.points, True)
             self._fill(self._placed_pd, self.points, False)
@@ -224,7 +229,7 @@ class MeasureController:
             self._wanted = [on and len(self.points) >= 2, on and bool(self.points),
                             on and self.hover is not None, complete]
             self.on_render_start()
-        viewer._update_view_overlay()
+        viewer._update_view_overlay(render=False)
         window = viewer.renderer.GetRenderWindow()
         if window is not None:
             window.Render()

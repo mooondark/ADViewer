@@ -180,3 +180,40 @@ def test_nodes_follow_html_rule():
     w._clip = _Clip([-1, 5, -1, 1, -1, 1])
     nodes = MeasureController(w)._nodes()
     assert {tuple(p) for p in nodes.tolist()} == {(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)}
+
+
+def test_zero_height_view_does_not_raise_nor_snap():
+    w, c = _ctl("distance", [(0, 0, 0)])
+    w.renderer = vtk.vtkRenderer()   # sans fenetre : taille 0 x 0
+    c.on_mouse_move(10, 10)
+    c.on_click(10, 10)
+    c.on_render_start()
+    assert c.points == [] and c.hover is None
+    assert np.isnan(project_all([(0, 0, 0)], np.eye(4), 100, 0)).all()
+
+
+def test_refresh_renders_the_window_once_without_overlay_render():
+    w, c = _ctl("distance", [(0, 0, 0)])
+    calls = []
+    w._update_view_overlay = lambda *a, **k: calls.append(k)
+    c.set_mode("distance")
+    assert calls == [{"render": False}]
+
+
+def test_dimension_color_follows_selection_color():
+    w, c = _ctl("distance", [(0, 0, 0)])
+    w.selection_color = (0.0, 1.0, 0.0)
+    c.set_mode("distance")
+    line, placed, hover, text = c._actors
+    assert line.GetProperty().GetColor() == (0.0, 1.0, 0.0)
+    assert text.GetTextProperty().GetColor() == (0.0, 1.0, 0.0)
+
+
+def test_refresh_is_public_and_updates_text_after_unit_change():
+    w, c = _ctl("distance", [(0, 0, 0), (3, 4, 0)])
+    _click(w, c, (0, 0))
+    _click(w, c, (3, 4))
+    assert c._actors[3].GetInput() == "5.00 m"
+    display_units.set_unit("length", "cm")
+    c.refresh()
+    assert c._actors[3].GetInput() == "500.00 cm"

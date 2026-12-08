@@ -282,10 +282,12 @@ def test_tools_tab_has_cad_group_between_display_and_calc(window):
     assert groups == [tr_ui(k) for k in ("ribbon_group_display", "ribbon_group_cad", "ribbon_group_calc")]
     cad = tools["groups"][1]["items"]
     assert [i["id"] for i in cad] == [_key(window, window.measure_distance_btn), _key(window, window.measure_angle_btn)]
-    for theme in ("light", "dark"):
-        window.apply_theme(theme)
-        assert not window._make_view_icon("measure_distance").isNull()
-        assert not window._make_view_icon("measure_angle").isNull()
+    for kind in ("measure_distance", "measure_angle"):
+        colors = {}
+        for theme in ("light", "dark"):
+            window.apply_theme(theme)
+            colors[theme] = _opaque_colors(window._make_view_icon(kind))
+        assert colors["light"] and colors["dark"] and colors["light"] != colors["dark"]
 
 
 def test_a_ribbon_click_drives_the_real_button(window):
