@@ -782,7 +782,7 @@ MSG_LOG = {
     "screenshot_failed": "Failed to save the view: {details}",
     "png_export_scale_set": "PNG export scale: {scale}",
     "png_export_mode_set": "PNG export: {label}",
-    "licence_ok": "Licence detected",
+    "licence_ok": "License detected",
     "api_connection": "API connection: {host}",
     "api_url_loaded": "API URL loaded: {url}",
 
@@ -916,8 +916,8 @@ MSG_ERR = {
         "API not reachable at {hostname}:{port}. "
         "Check that Advance Design and the API are running."
     ),
-    "licence_open_failed": "Unable to open the file, a licence problem was detected.",
-    "licence_startup_failed": "A licence problem was detected.",
+    "licence_open_failed": "Unable to open the file, a license problem occurred.",
+    "licence_startup_failed": "A license problem occurred.",
     "api_contact_failed": "Unable to contact the Advance Design API ({host}).",
     "api_version_refused": "Detected version: {version}\nMinimum required version: {minimum}\n{consequence}",
     "api_version_unknown": "unknown",
