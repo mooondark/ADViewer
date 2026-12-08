@@ -2,7 +2,7 @@
 
 **⚠ La version minimale de l'API est 1.27.1 (version 2027.1) pour utiliser le viewer**
 
-## À paraître
+## 2.30
 
 ### FR
 - Export HTML : option « Exporter également le rendu filaire », cochée par défaut. Depuis un mode profilés, deux boutons à droite de la page basculent entre profilés et faces cachées.
