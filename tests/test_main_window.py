@@ -122,28 +122,44 @@ def test_html_export_grid_defaults_to_on_and_survives_a_reload(window):
         window.save_config()
 
 
+def test_html_export_wire_defaults_to_on_and_survives_a_reload(window):
+    assert window.html_export_wire is True
+    assert _saved(window)["general"]["html_export_wire"] == "1"
+    window.html_export_wire = False
+    try:
+        assert _saved(window)["general"]["html_export_wire"] == "0"
+        window.html_export_wire = True
+        window._load_or_create_config()
+        assert window.html_export_wire is False
+    finally:
+        window.html_export_wire = True
+        window.save_config()
+
+
 def test_html_export_dialog_reports_its_checkboxes(window):
-    dialog = mw.HtmlExportOptionsDialog(False, False, window)
-    assert dialog.get_loads() is False and dialog.get_grid() is False
-    dialog = mw.HtmlExportOptionsDialog(True, True, window)
-    assert dialog.get_loads() is True and dialog.get_grid() is True and dialog.windowTitle() == mw.tr_ui("html_export_dialog_title")
+    dialog = mw.HtmlExportOptionsDialog(False, False, False, window)
+    assert dialog.get_loads() is False and dialog.get_grid() is False and dialog.get_wire() is False
+    dialog = mw.HtmlExportOptionsDialog(True, True, True, window)
+    assert dialog.get_loads() is True and dialog.get_grid() is True and dialog.get_wire() is True and dialog.windowTitle() == mw.tr_ui("html_export_dialog_title")
 
 
 def test_html_export_dialog_applies_and_saves_the_choice(window, monkeypatch):
     class Accepted:
-        def __init__(self, loads, grid, parent): pass
+        def __init__(self, loads, grid, wire, parent): pass
         def exec(self): return mw.QDialog.Accepted
         def get_loads(self): return True
         def get_grid(self): return False
+        def get_wire(self): return False
     saved = []
     monkeypatch.setattr(mw, "HtmlExportOptionsDialog", Accepted)
     monkeypatch.setattr(window, "save_config", lambda: saved.append(1))
     window.open_html_export_dialog()
     try:
-        assert window.html_export_loads is True and window.html_export_grid is False and saved == [1]
+        assert window.html_export_loads is True and window.html_export_grid is False and window.html_export_wire is False and saved == [1]
     finally:
         window.html_export_loads = False
         window.html_export_grid = True
+        window.html_export_wire = True
 
 
 class _Process:
@@ -690,7 +706,7 @@ def test_html_page_view_buttons_get_the_viewer_icons_of_the_current_theme(window
     for theme in ("light", "dark"):
         window.apply_theme(theme)
         urls = window._html_view_icons()
-        assert list(urls) == ["fit", "front", "top", "right", "iso", "distance", "angle"]
+        assert list(urls) == ["fit", "front", "top", "right", "iso", "distance", "angle", "mode_profiles", "mode_wire"]
         for url in urls.values():
             head, data = url.split(",", 1)
             assert head == "data:image/png;base64"

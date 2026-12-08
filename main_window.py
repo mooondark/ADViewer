@@ -522,7 +522,7 @@ class PngExportConfigDialog(QDialog):
 
 
 class HtmlExportOptionsDialog(QDialog):
-    def __init__(self, loads: bool, grid: bool, parent=None):
+    def __init__(self, loads: bool, grid: bool, wire: bool, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr_ui("html_export_dialog_title"))
         self.setModal(True)
@@ -533,6 +533,9 @@ class HtmlExportOptionsDialog(QDialog):
         self._grid = QCheckBox(tr_ui("html_export_grid"))
         self._grid.setChecked(bool(grid))
         layout.addWidget(self._grid)
+        self._wire = QCheckBox(tr_ui("html_export_wire"))
+        self._wire.setChecked(bool(wire))
+        layout.addWidget(self._wire)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -543,6 +546,9 @@ class HtmlExportOptionsDialog(QDialog):
 
     def get_grid(self) -> bool:
         return self._grid.isChecked()
+
+    def get_wire(self) -> bool:
+        return self._wire.isChecked()
 
 
 class SceneLightDialog(QDialog):
@@ -1603,6 +1609,7 @@ class MainWindow(QMainWindow):
         self.png_export_mode = DEFAULT_PNG_EXPORT_MODE
         self.html_export_loads = False
         self.html_export_grid = True
+        self.html_export_wire = True
         self.calc_ef_timeout = DEFAULT_CALC_EF_TIMEOUT
         self.calc_btn = None
         self.calc_worker = None
@@ -1753,6 +1760,7 @@ class MainWindow(QMainWindow):
             "png_export_mode": self.png_export_mode,
             "html_export_loads": "1" if self.html_export_loads else "0",
             "html_export_grid": "1" if self.html_export_grid else "0",
+            "html_export_wire": "1" if self.html_export_wire else "0",
             "calc_ef_timeout": str(self.calc_ef_timeout),
             "minimap_corner": "bottom_right" if self._is_checked(self.act_minimap_bottom_right) else "bottom_left",
             "minimap_size": "small" if self._is_checked(self.act_minimap_size_small) else "large",
@@ -1860,6 +1868,7 @@ class MainWindow(QMainWindow):
             self.png_export_mode = loaded_png_mode
             self.html_export_loads = str(general.get("html_export_loads", "0")).strip().lower() in ("1", "true")
             self.html_export_grid = str(general.get("html_export_grid", "1")).strip().lower() in ("1", "true")
+            self.html_export_wire = str(general.get("html_export_wire", "1")).strip().lower() in ("1", "true")
             if not (cfg.has_section("general") and "png_export_mode" in cfg["general"]):
                 config_updated = True
 
@@ -2924,6 +2933,20 @@ class MainWindow(QMainWindow):
             'aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0i'
             'cm91bmQiLz4KPC9zdmc+'
         ),
+        "view_profiles": (
+            'PHN2ZyB3aWR0aD0iODAwIiBoZWlnaHQ9IjgwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMu'
+            'b3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgNDAgNDAiPgogIDxwYXRoIGZpbGw9Im5v'
+            'bmUiIHN0cm9rZT0iIzAwMDAwMCIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpv'
+            'aW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik02LjUgMjQuNSAyNC41'
+            'IDYuNWg5djlsLTE4IDE4aC05emg5djltMC05IDE4LTE4Ii8+Cjwvc3ZnPgo='
+        ),
+        "view_wire": (
+            'PHN2ZyB3aWR0aD0iODAwcHgiIGhlaWdodD0iODAwcHgiIHZpZXdCb3g9IjAgMCAyNCAy'
+            'NCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4K'
+            'PHBhdGggZD0iTTMgMjBMMjEgNCIgc3Ryb2tlPSIjMDAwMDAwIiBzdHJva2Utd2lkdGg9'
+            'IjEuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5k'
+            'Ii8+Cjwvc3ZnPg=='
+        ),
         "measure_angle": (
             'PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iaXNvLTg4NTktMSI/Pg0KPCEtLSBV'
             'cGxvYWRlZCB0bzogU1ZHIFJlcG8sIHd3dy5zdmdyZXBvLmNvbSwgR2VuZXJhdG9yOiBT'
@@ -3061,7 +3084,8 @@ class MainWindow(QMainWindow):
     # Boutons de vue de la page exportee : (nom dans la page, icone du viewer)
     _HTML_VIEW_ICONS = (("fit", "zoom_etendu"), ("front", "front_back"), ("top", "top_bottom"),
                         ("right", "left_right"), ("iso", "iso"),
-                        ("distance", "measure_distance"), ("angle", "measure_angle"))
+                        ("distance", "measure_distance"), ("angle", "measure_angle"),
+                        ("mode_profiles", "view_profiles"), ("mode_wire", "view_wire"))
 
     def _html_view_icons(self) -> dict:
         """Icones des boutons de vue en data URL PNG, dans le theme courant."""
@@ -5743,7 +5767,8 @@ class MainWindow(QMainWindow):
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
                 return html_export.collect_scene(
-                    self.viewer, selection, loads=self.html_export_loads, grid=self.html_export_grid)
+                    self.viewer, selection, loads=self.html_export_loads, grid=self.html_export_grid,
+                    wire=self.html_export_wire)
             finally:
                 QApplication.restoreOverrideCursor()
 
@@ -6846,11 +6871,12 @@ class MainWindow(QMainWindow):
         self.log(tr_log("png_export_mode_set", label=label))
 
     def open_html_export_dialog(self):
-        dlg = HtmlExportOptionsDialog(self.html_export_loads, self.html_export_grid, self)
+        dlg = HtmlExportOptionsDialog(self.html_export_loads, self.html_export_grid, self.html_export_wire, self)
         if dlg.exec() != QDialog.Accepted:
             return
         self.html_export_loads = dlg.get_loads()
         self.html_export_grid = dlg.get_grid()
+        self.html_export_wire = dlg.get_wire()
         self.save_config()
 
     def open_units_dialog(self):

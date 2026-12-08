@@ -436,6 +436,7 @@ MSG_UI = {
     "html_export_dialog_title": "Export options",
     "html_export_loads": "Export loads",
     "html_export_grid": "Export grid",
+    "html_export_wire": "Also export the wireframe rendering",
     "menu_calc_ef": "FE calculation",
     "png_export_dialog_title": "Export PNG",
     "png_export_dialog_label": "Render scale (integer from 1 to 3):",
@@ -528,6 +529,8 @@ MSG_UI = {
     "html_type_linear_load": "Linear loads",
     "html_type_planar_load": "Surface loads",
     "html_type_grid": "Grid",
+    "html_page_view_profiles": "Profiles",
+    "html_page_view_wire": "Wireframe",
     "close_busy_title": "Operation in progress",
     "close_busy_text": "An operation (calculation, loading or export) is still running. Quitting will interrupt it. Quit anyway?",
 
