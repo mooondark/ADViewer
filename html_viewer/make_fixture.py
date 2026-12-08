@@ -27,12 +27,13 @@ UI = {
     "html_type_support_planar": "Appuis surfaciques", "html_type_punctual_load": "Charges ponctuelles",
     "html_type_linear_load": "Charges lineaires", "html_type_planar_load": "Charges surfaciques",
     "html_type_grid": "Grille",
+    "html_page_view_profiles": "Profilés", "html_page_view_wire": "Filaire",
 }
 UNCHECKED = {6}
 # Image d'un pixel : les vraies icones viennent du viewer (main_window._html_view_icons).
 PIXEL = ("data:image/png;base64,"
          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
-ICONS = {name: PIXEL for name in ("fit", "front", "top", "right", "iso", "distance", "angle")}
+ICONS = {name: PIXEL for name in ("fit", "front", "top", "right", "iso", "distance", "angle", "mode_profiles", "mode_wire")}
 COLORS = {"panel": "#202124", "fg": "#e8eaed", "dim": "#9aa0a6", "accent": "#8ab4f8", "border": "#3c4043"}
 SECTIONS = {1: {"name": "IPE 300", "type": "I_SYMETRIC"}, 2: {"name": "CHS 114.3x5", "type": "CIRCULAR_TUBE"},
             3: {"name": "RECT 30 20"}}
@@ -91,7 +92,7 @@ def main(out, mode="profiles_hidden"):
     # grille bien plus grande que le modele : sa profondeur depasse celle des elements (controle de la plage de decoupe)
     viewer._grid_base = {**viewer._grid_base, "x": (-60.0, 70.0), "y": (-60.0, 70.0)}
     viewer._rebuild_grid()
-    scene = html_export.collect_scene(viewer, loads=True, grid=True)
+    scene = html_export.collect_scene(viewer, loads=True, grid=True, wire=True)
     payload = html_export.build_payload(
         viewer, scene, data, fit=False, title="Modèle d'essai", ui=UI, colors=COLORS,
         system_label=lambda node: node["name"], unchecked_systems=UNCHECKED, icons=ICONS, loads_root_label="Chargement",

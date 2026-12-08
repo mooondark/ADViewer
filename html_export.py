@@ -89,6 +89,8 @@ h2 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
 button { padding: 4px 12px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
 button:hover, button:focus-visible { border-color: var(--accent); }
 #toolbar button { padding: 3px 6px; }
+#modes { display: flex; gap: 6px; margin-left: auto; }
+#modes[hidden] { display: none; }
 #toolbar img { display: block; width: 24px; height: 24px; }
 #toolbar button[aria-pressed=true] { border-color: var(--accent); background: var(--border); }
 #measure { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -143,6 +145,10 @@ td { padding: 2px 4px; border-bottom: 1px solid var(--border); vertical-align: t
 <button type="button" data-view="iso" data-ui="html_page_iso"></button>
 <button type="button" data-measure="distance" data-ui="html_page_distance" aria-pressed="false"></button>
 <button type="button" data-measure="angle" data-ui="html_page_angle" aria-pressed="false"></button>
+<div id="modes" hidden>
+<button type="button" data-mode="profiles" data-ui="html_page_view_profiles" aria-pressed="true"></button>
+<button type="button" data-mode="wire" data-ui="html_page_view_wire" aria-pressed="false"></button>
+</div>
 </div>
 </main>
 <div class="splitter" data-panel="right" role="separator" aria-orientation="vertical" tabindex="0"></div>

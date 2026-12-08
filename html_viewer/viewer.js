@@ -46,6 +46,8 @@ let payload, ui;
 let systems = [];
 let props = {};
 let selectedKey = null;
+let renderMode = "profiles";   // "wire" : rendu faces cachees, si la page l'embarque (payload.wire)
+const modeHidden = (e) => e.a.modes && !e.a.modes.includes(renderMode);
 let pickCount = 0;
 let grw, renderer, renderWindow, apiWindow, selector;
 let modelNodes, usable, projected;   // projected : tampon de projectAll pour tous les noeuds
@@ -109,7 +111,7 @@ function highlight() {
   const index = selectedKey && Number(selectedKey.slice(role.length + 1));
   for (const e of entries) {
     const twin = e.twin;
-    if (e.a.role !== role) {
+    if (e.a.role !== role || modeHidden(e)) {
       twin.actor.setVisibility(false);
       continue;
     }
@@ -278,7 +280,8 @@ function applyVisibility() {
   const hidden = hiddenItems(systems);
   let vertices = 0;
   for (const e of entries) {
-    const v = visibleCells(e.mesh, e.a.role, hidden, hiddenRoles);
+    const v = modeHidden(e) ? keepCells(e.mesh, () => false) : visibleCells(e.mesh, e.a.role, hidden, hiddenRoles);
+    e.actor.getProperty().setOpacity(renderMode === "wire" && e.a.opacityWire !== undefined ? e.a.opacityWire : e.a.opacity);
     setCells(e.pd, e.mesh, v, takeTuples(e.mesh.colors, v.order, 3) ?? uniform(e.a.color, v.order.length));
     e.ids = v.ids;
     e.ends = vertexEnds(v, e.a.representation);
@@ -292,6 +295,14 @@ function applyVisibility() {
   hover = -1;
   if (selectedKey && (hidden.has(selectedKey) || hiddenRoles.has(roleOf(selectedKey)))) selectedKey = null;
   select(selectedKey);
+}
+
+function setRenderMode(mode) {
+  renderMode = mode;
+  for (const button of document.querySelectorAll("[data-mode]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+  }
+  applyVisibility();
 }
 
 function setTypeVisible(role, visible) {
@@ -729,10 +740,11 @@ async function init() {
   else clipRange();
 
   buildPanels();
-  for (const button of document.querySelectorAll("[data-view], [data-measure]")) {
-    const { view: name, measure } = button.dataset;
-    button.addEventListener("click", () => (name ? setView(name) : setMeasure(measureMode === measure ? null : measure)));
-    const icon = payload.icons[name ?? measure];
+  document.getElementById("modes").hidden = !payload.wire;
+  for (const button of document.querySelectorAll("[data-view], [data-measure], [data-mode]")) {
+    const { view: name, measure, mode } = button.dataset;
+    button.addEventListener("click", () => (mode ? setRenderMode(mode) : name ? setView(name) : setMeasure(measureMode === measure ? null : measure)));
+    const icon = payload.icons[name ?? measure ?? `mode_${mode}`];
     if (!icon) continue;   // sans icone, le libelle reste
     const image = make("img");
     image.src = icon;
@@ -764,6 +776,7 @@ window.ADV = {
     };
   },
   setTypeVisible,
+  setRenderMode,
   setSystemChecked,
   setMeasure,
   snap: (x, y) => {

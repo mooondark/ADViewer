@@ -52,7 +52,7 @@ function writeCopy(file, name, payload) {
 // milieu du premier segment d'une ligne ou d'une face en filaire (le centre d'un contour est vide).
 function targets(payload) {
   const cells = new Map();
-  for (const actor of payload.actors.filter((a) => a.pickable)) {
+  for (const actor of payload.actors.filter((a) => a.pickable && (!a.modes || a.modes.includes("profiles")))) {
     const points = unpack(actor.points);
     const index = unpack(actor.element_index);
     let c = 0;
@@ -280,12 +280,19 @@ async function checkPage(browser, file) {
 
   // boutons de vue et de mesure : icone du viewer, libelle en infobulle et pour les lecteurs d'ecran
   const buttons = await page.$$eval("#toolbar button", (list) => list.map((b) => [
-    b.dataset.view ?? b.dataset.measure, b.querySelector("img")?.naturalWidth > 0, b.textContent, b.title, b.getAttribute("aria-label"),
+    b.dataset.view ?? b.dataset.measure ?? `view_${b.dataset.mode}`, b.querySelector("img")?.naturalWidth > 0, b.textContent, b.title, b.getAttribute("aria-label"),
   ]));
-  assert.deepEqual(buttons, ["fit", "front", "top", "right", "iso", "distance", "angle"].map((name) => {
+  assert.deepEqual(buttons, ["fit", "front", "top", "right", "iso", "distance", "angle", "view_profiles", "view_wire"].map((name) => {
     const label = payload.ui[`html_page_${name}`];
     return [name, true, "", label, label];
   }));
+  // les deux boutons de rendu sont a droite, a l'ecart des autres
+  const gap = await page.evaluate(() => {
+    const box = (el) => el.getBoundingClientRect();
+    const modes = box(document.getElementById("modes")), angle = box(document.querySelector('[data-measure="angle"]'));
+    return { modes: modes.width > 0, apart: modes.left - angle.right, right: box(document.getElementById("toolbar")).right - modes.right };
+  });
+  if (payload.wire) assert.ok(gap.modes && gap.apart > 40 && gap.right < 20, JSON.stringify(gap));
 
   const view = await page.$eval("#view", (el) => {
     const r = el.getBoundingClientRect();
@@ -378,6 +385,22 @@ async function checkPage(browser, file) {
 
   const clip = await page.evaluate(() => ADV.clipInfo());
   assert.ok(clip.far >= clip.max - 1e-6, JSON.stringify(clip));   // le plan proche est borne par vtk (1 % du lointain)
+
+  // rendu filaire (modes profiles seulement) : profils masques, lignes affichees, selection conservee
+  const modeCells = async (name) => (await counts()).find((c) => c.name === name)?.cells;
+  assert.equal(await page.$eval("#modes", (el) => el.hidden), !payload.wire);
+  if (payload.wire) {
+    assert.ok((await modeCells("_profiles_actor")) > 0 && (await modeCells("_lines_actor")) === 0);
+    await clickKey("lines:1");
+    await page.click('#modes [data-mode="wire"]');
+    assert.ok((await modeCells("_profiles_actor")) === 0 && (await modeCells("_lines_actor")) > 0);
+    assert.equal(await selected(), "lines:1");
+    assert.ok((await counts()).some((c) => c.name === "_lines_actor" && c.highlighted > 0));
+    assert.deepEqual(await page.$$eval("#modes button", (bs) => bs.map((b) => b.getAttribute("aria-pressed"))), ["false", "true"]);
+    await page.evaluate(() => ADV.setRenderMode("profiles"));
+    assert.ok((await modeCells("_profiles_actor")) > 0 && (await modeCells("_lines_actor")) === 0);
+    assert.ok((await counts()).some((c) => c.name === "_profiles_actor" && c.highlighted > 0));
+  }
 
   // systemes : Structure [0] > Niveau 1 [0,0] (lines:0, lines:1), nom hostile [0,1] (lines:1, planars:0)
   await clickKey("lines:0");
