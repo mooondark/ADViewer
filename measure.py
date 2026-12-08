@@ -59,6 +59,7 @@ def nearest_node(screen, x, y, radius):
 
 _POINTS_NEEDED = {"distance": 2, "angle": 3}
 _SNAP_RADIUS = 12  # pixels, comme le viewer HTML
+_TEXT_OFFSET = {"distance": 8, "angle": 14}  # pixels au-dessus du point, comme le viewer HTML
 
 
 class MeasureController:
@@ -174,7 +175,11 @@ class MeasureController:
         placed, self._placed_pd = actor2d(8)
         hover, self._hover_pd = actor2d(16)
         text = vtk.vtkTextActor()
-        text.GetPositionCoordinate().SetCoordinateSystemToWorld()
+        # position = point monde (reference) + decalage en pixels ecran : le texte reste au-dessus du point
+        self._text_anchor = vtk.vtkCoordinate()
+        self._text_anchor.SetCoordinateSystemToWorld()
+        text.GetPositionCoordinate().SetCoordinateSystemToDisplay()
+        text.GetPositionCoordinate().SetReferenceCoordinate(self._text_anchor)
         prop = text.GetTextProperty()
         prop.SetColor(*viewer.selection_color)
         prop.SetFontSize(16)
@@ -224,7 +229,8 @@ class MeasureController:
                 p = self.points
                 at = np.mean([p[0], p[1]], axis=0) if self.mode == "distance" else p[1]
                 text.SetInput(value)
-                text.GetPositionCoordinate().SetValue(*at)
+                self._text_anchor.SetValue(*at)
+                text.GetPositionCoordinate().SetValue(0, _TEXT_OFFSET[self.mode])
             on = self.mode is not None
             self._wanted = [on and len(self.points) >= 2, on and bool(self.points),
                             on and self.hover is not None, complete]

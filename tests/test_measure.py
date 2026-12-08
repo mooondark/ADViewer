@@ -154,8 +154,18 @@ def test_annotation_follows_camera():
     w.renderer.GetActiveCamera().SetParallelScale(5.0)
     w._window.Render()
     got = text.GetPositionCoordinate().GetComputedDoubleDisplayValue(w.renderer)
-    assert got[:2] == pytest.approx(_screen(w, 2, 0)[:2])
+    x, y = _screen(w, 2, 0)[:2]
+    assert got[:2] == pytest.approx((x, y + 8))   # decalage au-dessus du point, en pixels
     assert text.GetVisibility()
+
+
+def test_angle_text_is_offset_above_the_vertex():
+    w, c = _ctl("angle", [(1, 0, 0), (0, 0, 0), (0, 1, 0)])
+    for p in ((1, 0), (0, 0), (0, 1)):
+        _click(w, c, p)
+    got = c._actors[3].GetPositionCoordinate().GetComputedDoubleDisplayValue(w.renderer)
+    x, y = _screen(w, 0, 0)[:2]
+    assert got[:2] == pytest.approx((x, y + 14))
 
 
 def test_point_behind_camera_hides_annotation():
