@@ -4,6 +4,10 @@
 import math
 
 import numpy as np
+import vtk
+
+import display_units as du
+from viewer_config import tr_ui
 
 
 def distance3(a, b):
@@ -49,3 +53,186 @@ def nearest_node(screen, x, y, radius):
         if d[i] < best_d - 1 or (d[i] <= best_d + 1 and screen[i, 2] < best_depth):
             best, best_d, best_depth = int(i), d[i], screen[i, 2]
     return best
+
+
+_POINTS_NEEDED = {"distance": 2, "angle": 3}
+_SNAP_RADIUS = 12  # pixels, comme le viewer HTML
+
+
+class MeasureController:
+    """Etat et cotation VTK des outils de mesure (distance, angle) sur les noeuds du modele."""
+
+    def __init__(self, viewer):
+        self.viewer = viewer
+        self.mode = None
+        self.points = []   # coordonnees monde
+        self.hover = None
+        self._cache = None
+        self._actors = None
+
+    # --- etat
+    def set_mode(self, mode):
+        self.mode = mode
+        self.points, self.hover = [], None
+        if mode is not None and self._actors is None:
+            self._create_actors()
+        self._refresh()
+
+    def invalidate(self):
+        self._cache = None
+        self.points, self.hover = [], None
+        if self.mode is not None:
+            self._refresh()
+
+    def on_mouse_move(self, x, y):
+        node = self._snap(x, y)
+        if node != self.hover:
+            self.hover = node
+            self._refresh()
+
+    def on_click(self, x, y):
+        node = self._snap(x, y)
+        if node is None:
+            return
+        if len(self.points) == _POINTS_NEEDED[self.mode]:
+            self.points = []
+        self.points.append(node)
+        self._refresh()
+
+    def _nodes(self):
+        if self._cache is None:
+            import html_export  # import circulaire avec viewer_widget
+            scene = html_export.collect_scene(self.viewer)
+            present = {i for i in html_export.present_items(scene) if i[0] not in html_export._LOAD_ROLES}
+            self._cache = html_export.collect_nodes(self.viewer, present)["points"]
+        return self._cache
+
+    def _project(self, points):
+        ren = self.viewer.renderer
+        width, height = ren.GetSize()
+        m = ren.GetActiveCamera().GetCompositeProjectionTransformMatrix(width / height, -1, 1)
+        matrix = [[m.GetElement(i, j) for j in range(4)] for i in range(4)]
+        return project_all(points, matrix, width, height), height
+
+    def _snap(self, x, y):
+        nodes = self._nodes()
+        if self.mode is None or not len(nodes):
+            return None
+        screen, height = self._project(nodes)
+        # VTK : origine en bas a gauche ; project_all : en haut a gauche
+        i = nearest_node(screen, x, height - y, _SNAP_RADIUS)
+        return None if i < 0 else tuple(float(c) for c in nodes[i])
+
+    # --- texte
+    def _value_text(self, kind, value):
+        return f"{du.conv(value, kind):.{du.decimals(kind)}f}"
+
+    def _measures(self):
+        """(texte de la valeur, ligne de surcouche) d'une mesure terminee."""
+        p = self.points
+        length = lambda v: f"{self._value_text('length', v)} {du.unit('length')}"
+        if self.mode == "distance":
+            d = delta(p[0], p[1])
+            value = length(distance3(p[0], p[1]))
+            axes = "   ".join(f"{tr_ui(k)} : {length(c)}" for k, c in zip(
+                ("html_page_delta_x", "html_page_delta_y", "html_page_delta_z"), d))
+            return value, f"{tr_ui('html_page_distance')} : {value}   {axes}"
+        a = angle_at(p[0], p[1], p[2])
+        value = "-" if a is None else f"{self._value_text('angle', a)} {du.unit('angle')}"
+        return value, (f"{tr_ui('html_page_angle')} : {value}   {tr_ui('html_page_side_1')} : "
+                       f"{length(distance3(p[1], p[0]))}   {tr_ui('html_page_side_2')} : {length(distance3(p[1], p[2]))}")
+
+    def overlay_lines(self):
+        if self.mode is None:
+            return []
+        if len(self.points) < _POINTS_NEEDED[self.mode]:
+            return [f"{tr_ui('html_page_' + self.mode)} : {tr_ui('html_page_measure_hint')}"]
+        return [self._measures()[1]]
+
+    # --- cotation VTK
+    def _create_actors(self):
+        viewer = self.viewer
+
+        def actor2d(size=None):
+            coord = vtk.vtkCoordinate()
+            coord.SetCoordinateSystemToWorld()
+            pd = vtk.vtkPolyData()
+            mapper = vtk.vtkPolyDataMapper2D()
+            mapper.SetInputData(pd)
+            mapper.SetTransformCoordinate(coord)
+            actor = vtk.vtkActor2D()
+            actor.SetMapper(mapper)
+            actor.GetProperty().SetColor(*viewer.selection_color)
+            if size:
+                actor.GetProperty().SetPointSize(size)
+            actor.GetProperty().SetLineWidth(2.0)
+            return actor, pd
+
+        line, self._line_pd = actor2d()
+        placed, self._placed_pd = actor2d(8)
+        hover, self._hover_pd = actor2d(16)
+        text = vtk.vtkTextActor()
+        text.GetPositionCoordinate().SetCoordinateSystemToWorld()
+        prop = text.GetTextProperty()
+        prop.SetColor(*viewer.selection_color)
+        prop.SetFontSize(16)
+        prop.SetBold(True)
+        prop.SetJustificationToCentered()
+        prop.SetVerticalJustificationToBottom()
+        self._actors = [line, placed, hover, text]
+        self._wanted = [False] * 4
+        for actor in self._actors:
+            actor.SetPickable(False)
+            actor.SetVisibility(False)
+            viewer.renderer.AddViewProp(actor)
+        viewer.renderer.AddObserver("StartEvent", lambda *_: self.on_render_start())
+
+    @staticmethod
+    def _fill(pd, points, as_line):
+        pts = vtk.vtkPoints()
+        cells = vtk.vtkCellArray()
+        for p in points:
+            pts.InsertNextPoint(*p)
+        if as_line:
+            if len(points) >= 2:
+                cells.InsertNextCell(len(points), list(range(len(points))))
+        else:
+            for i in range(len(points)):
+                cells.InsertNextCell(1, [i])
+        pd.SetPoints(pts)
+        if as_line:
+            pd.SetLines(cells)
+        else:
+            pd.SetVerts(cells)
+        pd.Modified()
+
+    def _refresh(self):
+        viewer = self.viewer
+        if self._actors is not None:
+            line, placed, hover, text = self._actors
+            complete = self.mode is not None and len(self.points) == _POINTS_NEEDED[self.mode]
+            self._fill(self._line_pd, self.points, True)
+            self._fill(self._placed_pd, self.points, False)
+            self._fill(self._hover_pd, [self.hover] if self.hover else [], False)
+            if complete:
+                value, _ = self._measures()
+                p = self.points
+                at = np.mean([p[0], p[1]], axis=0) if self.mode == "distance" else p[1]
+                text.SetInput(value)
+                text.GetPositionCoordinate().SetValue(*at)
+            on = self.mode is not None
+            self._wanted = [on and len(self.points) >= 2, on and bool(self.points),
+                            on and self.hover is not None, complete]
+            self.on_render_start()
+        viewer._update_view_overlay()
+        window = viewer.renderer.GetRenderWindow()
+        if window is not None:
+            window.Render()
+
+    def on_render_start(self):
+        if self._actors is None:
+            return
+        shown = [p for p in (*self.points, self.hover) if p is not None]
+        behind = bool(shown) and bool(np.isnan(self._project(shown)[0]).any())
+        for actor, wanted in zip(self._actors, self._wanted):
+            actor.SetVisibility(wanted and not behind)

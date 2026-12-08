@@ -8,6 +8,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
+import pytest
 
 from measure import angle_at, delta, distance3, nearest_node, project_all
 
@@ -48,3 +49,134 @@ def test_nearest_node_prefers_closer_to_camera_within_1px():
     assert nearest_node(screen, 10, 0, 5) == 1
     screen = np.array([[10.0, 0.0, 0.9], [12.0, 0.0, 0.1]])
     assert nearest_node(screen, 10, 0, 5) == 0
+
+
+# --- MeasureController
+import vtk
+
+import display_units
+from measure import MeasureController
+from test_window_select_rect import _screen, _viewer
+
+
+def _ctl(mode, nodes):
+    display_units.reset()
+    w = _viewer()
+    w.selection_color = (1.0, 0.0, 0.0)
+    w._update_view_overlay = lambda *a, **k: None
+    c = MeasureController(w)
+    c._nodes = lambda: np.array(nodes, dtype=float)
+    c.set_mode(mode)
+    return w, c
+
+
+def _click(w, c, p):
+    x, y = _screen(w, p[0], p[1])
+    c.on_click(int(round(x)), int(round(y)))
+
+
+def test_click_snaps_to_visible_node_and_builds_distance():
+    w, c = _ctl("distance", [(0, 0, 0), (3, 4, 0), (15, 5, 0)])
+    _click(w, c, (0, 0))
+    _click(w, c, (3, 4))
+    assert c.points == [(0.0, 0.0, 0.0), (3.0, 4.0, 0.0)]
+    line = c.overlay_lines()[0]
+    assert "Distance : 5.00 m" in line
+    assert "ΔX : 3.00 m" in line and "ΔY : 4.00 m" in line and "ΔZ : 0.00 m" in line
+
+
+def test_click_without_node_in_reach_is_ignored():
+    w, c = _ctl("distance", [(0, 0, 0)])
+    _click(w, c, (15, 5))
+    assert c.points == []
+
+
+def test_vtk_y_is_flipped_before_snapping():
+    w, c = _ctl("distance", [(10, -5, 0)])
+    x, y = _screen(w, 10, -5)
+    assert y < 30
+    c.on_click(int(x), int(y))
+    assert c.points == [(10.0, -5.0, 0.0)]
+    c.set_mode("distance")
+    c.on_click(int(x), 300 - int(y))   # y non retourne : rien
+    assert c.points == []
+
+
+def test_third_click_after_complete_distance_restarts():
+    w, c = _ctl("distance", [(0, 0, 0), (3, 4, 0)])
+    for p in ((0, 0), (3, 4), (0, 0)):
+        _click(w, c, p)
+    assert c.points == [(0.0, 0.0, 0.0)]
+
+
+def test_angle_values():
+    w, c = _ctl("angle", [(1, 0, 0), (0, 0, 0), (0, 1, 0)])
+    for p in ((1, 0), (0, 0), (0, 1)):
+        _click(w, c, p)
+    line = c.overlay_lines()[0]
+    assert "Angle : 90.00 °" in line and "Côté 1 : 1.00 m" in line and "Côté 2 : 1.00 m" in line
+
+
+def test_angle_with_zero_side_shows_dash():
+    w, c = _ctl("angle", [(1, 0, 0), (0, 0, 0), (0, 1, 0)])
+    for p in ((0, 0), (0, 0), (0, 1)):
+        _click(w, c, p)
+    assert "Angle : -" in c.overlay_lines()[0]
+
+
+def test_incomplete_measure_shows_hint():
+    w, c = _ctl("distance", [(0, 0, 0)])
+    assert c.overlay_lines() == ["Distance : Cliquez un nœud."]
+    c.set_mode(None)
+    assert c.overlay_lines() == []
+
+
+def test_set_mode_clears_points():
+    w, c = _ctl("distance", [(0, 0, 0)])
+    _click(w, c, (0, 0))
+    c.set_mode("angle")
+    assert c.points == [] and c.hover is None
+
+
+def test_invalidate_clears_points_and_cache():
+    w, c = _ctl("distance", [(0, 0, 0)])
+    _click(w, c, (0, 0))
+    c._cache = 1
+    c.invalidate()
+    assert c.points == [] and c._cache is None
+
+
+def test_annotation_follows_camera():
+    w, c = _ctl("distance", [(0, 0, 0), (4, 0, 0)])
+    _click(w, c, (0, 0))
+    _click(w, c, (4, 0))
+    text = c._actors[3]
+    w.renderer.GetActiveCamera().SetParallelScale(5.0)
+    w._window.Render()
+    got = text.GetPositionCoordinate().GetComputedDoubleDisplayValue(w.renderer)
+    assert got[:2] == pytest.approx(_screen(w, 2, 0)[:2])
+    assert text.GetVisibility()
+
+
+def test_point_behind_camera_hides_annotation():
+    w, c = _ctl("distance", [(0, 0, 0), (4, 0, 0)])
+    _click(w, c, (0, 0))
+    _click(w, c, (4, 0))
+    cam = w.renderer.GetActiveCamera()
+    cam.ParallelProjectionOff()
+    cam.SetPosition(2.0, 0.0, 10.0)
+    cam.SetFocalPoint(2.0, 0.0, 0.0)
+    c.points[1] = (4.0, 0.0, 20.0)   # derriere la camera
+    c.on_render_start()
+    assert not any(a.GetVisibility() for a in c._actors)
+
+
+def test_nodes_follow_html_rule():
+    from test_html_export import _viewer as html_viewer, _Clip, _actor
+    w = html_viewer()
+    w._model_data["lines"] = [((0, 0, 0), (1, 0, 0)), ((20, 0, 0), (21, 0, 0))]
+    w._filtered_line_indexes = lambda: [0, 1]
+    w._lines_actor = _actor(w, w._build_lines_polydata(w._model_data["lines"]))
+    w._clip = _Clip([-1, 5, -1, 1, -1, 1])
+    nodes = MeasureController(w)._nodes()
+    assert {tuple(p) for p in nodes.tolist()} == {(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)}
