@@ -227,3 +227,20 @@ def test_refresh_is_public_and_updates_text_after_unit_change():
     display_units.set_unit("length", "cm")
     c.refresh()
     assert c._actors[3].GetInput() == "500.00 cm"
+
+
+def test_snap_symbols_are_circles_centered_on_the_nodes():
+    w, c = _ctl("distance", [(0, 0, 0), (4, 0, 0)])
+    _click(w, c, (0, 0))
+    c.on_mouse_move(*_screen(w, 4, 0)[:2])   # survol du second noeud
+    w._window.Render()
+    placed = c._placed_pd.GetPoints()
+    assert placed.GetNumberOfPoints() == 25   # centre + 24 points du cercle
+    cx, cy = _screen(w, 0, 0)[:2]
+    assert placed.GetPoint(0)[:2] == pytest.approx((cx, cy), abs=1e-6)
+    assert max(math.hypot(placed.GetPoint(i)[0] - cx, placed.GetPoint(i)[1] - cy) for i in range(1, 25)) == pytest.approx(4)
+    ring = c._hover_pd.GetPoints()
+    hx, hy = _screen(w, 4, 0)[:2]
+    assert ring.GetNumberOfPoints() == 24
+    assert all(math.hypot(ring.GetPoint(i)[0] - hx, ring.GetPoint(i)[1] - hy) == pytest.approx(8) for i in range(24))
+    assert c._hover_pd.GetNumberOfLines() == 24 and c._placed_pd.GetNumberOfPolys() == 24

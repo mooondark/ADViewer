@@ -59,6 +59,9 @@ def nearest_node(screen, x, y, radius):
 
 _POINTS_NEEDED = {"distance": 2, "angle": 3}
 _SNAP_RADIUS = 12  # pixels, comme le viewer HTML
+_POINT_RADIUS = 4  # pixels, comme le cercle plein du viewer HTML
+_HOVER_RADIUS = 8  # pixels, anneau du noeud survole
+_CIRCLE_SEGMENTS = 24
 _TEXT_OFFSET = {"distance": 8, "angle": 14}  # pixels au-dessus du point, comme le viewer HTML
 
 
@@ -156,24 +159,23 @@ class MeasureController:
     def _create_actors(self):
         viewer = self.viewer
 
-        def actor2d(size=None):
-            coord = vtk.vtkCoordinate()
-            coord.SetCoordinateSystemToWorld()
+        def actor2d(world=True):
             pd = vtk.vtkPolyData()
             mapper = vtk.vtkPolyDataMapper2D()
             mapper.SetInputData(pd)
-            mapper.SetTransformCoordinate(coord)
+            if world:   # sinon coordonnees ecran : les cercles sont recalcules a chaque rendu
+                coord = vtk.vtkCoordinate()
+                coord.SetCoordinateSystemToWorld()
+                mapper.SetTransformCoordinate(coord)
             actor = vtk.vtkActor2D()
             actor.SetMapper(mapper)
             actor.GetProperty().SetColor(*viewer.selection_color)
-            if size:
-                actor.GetProperty().SetPointSize(size)
             actor.GetProperty().SetLineWidth(2.0)
             return actor, pd
 
         line, self._line_pd = actor2d()
-        placed, self._placed_pd = actor2d(8)
-        hover, self._hover_pd = actor2d(16)
+        placed, self._placed_pd = actor2d(False)
+        hover, self._hover_pd = actor2d(False)
         text = vtk.vtkTextActor()
         # position = point monde (reference) + decalage en pixels ecran : le texte reste au-dessus du point
         self._text_anchor = vtk.vtkCoordinate()
@@ -195,22 +197,41 @@ class MeasureController:
         viewer.renderer.AddObserver("StartEvent", lambda *_: self.on_render_start())
 
     @staticmethod
-    def _fill(pd, points, as_line):
+    def _fill_line(pd, points):
         pts = vtk.vtkPoints()
         cells = vtk.vtkCellArray()
         for p in points:
             pts.InsertNextPoint(*p)
-        if as_line:
-            if len(points) >= 2:
-                cells.InsertNextCell(len(points), list(range(len(points))))
-        else:
-            for i in range(len(points)):
-                cells.InsertNextCell(1, [i])
+        if len(points) >= 2:
+            cells.InsertNextCell(len(points), list(range(len(points))))
         pd.SetPoints(pts)
-        if as_line:
-            pd.SetLines(cells)
+        pd.SetLines(cells)
+        pd.Modified()
+
+    @staticmethod
+    def _fill_circles(pd, centers, radius, filled):
+        """Cercles en pixels ecran : disque (eventail de triangles) ou anneau (polyligne fermee)."""
+        pts = vtk.vtkPoints()
+        cells = vtk.vtkCellArray()
+        for cx, cy in centers:
+            first = pts.GetNumberOfPoints()
+            if filled:
+                pts.InsertNextPoint(cx, cy, 0)
+            for k in range(_CIRCLE_SEGMENTS):
+                a = 2 * math.pi * k / _CIRCLE_SEGMENTS
+                pts.InsertNextPoint(cx + radius * math.cos(a), cy + radius * math.sin(a), 0)
+            ring = first + 1 if filled else first
+            for k in range(_CIRCLE_SEGMENTS):
+                nxt = ring + (k + 1) % _CIRCLE_SEGMENTS
+                if filled:
+                    cells.InsertNextCell(3, [first, ring + k, nxt])
+                else:
+                    cells.InsertNextCell(2, [ring + k, nxt])
+        pd.SetPoints(pts)
+        if filled:
+            pd.SetPolys(cells)
         else:
-            pd.SetVerts(cells)
+            pd.SetLines(cells)
         pd.Modified()
 
     def refresh(self):
@@ -221,9 +242,7 @@ class MeasureController:
                 actor.GetProperty().SetColor(*viewer.selection_color)
             text.GetTextProperty().SetColor(*viewer.selection_color)
             complete = self.mode is not None and len(self.points) == _POINTS_NEEDED[self.mode]
-            self._fill(self._line_pd, self.points, True)
-            self._fill(self._placed_pd, self.points, False)
-            self._fill(self._hover_pd, [self.hover] if self.hover else [], False)
+            self._fill_line(self._line_pd, self.points)
             if complete:
                 value, _ = self._measures()
                 p = self.points
@@ -244,6 +263,15 @@ class MeasureController:
         if self._actors is None:
             return
         shown = [p for p in (*self.points, self.hover) if p is not None]
-        behind = bool(shown) and bool(np.isnan(self._project(shown)[0]).any())
+        behind = False
+        if shown:
+            screen, height = self._project(shown)
+            behind = bool(np.isnan(screen).any())
+            if not behind:
+                # project_all : origine en haut a gauche ; VTK : en bas a gauche
+                flat = [(x, height - y) for x, y, _ in screen]
+                n = len(self.points)
+                self._fill_circles(self._placed_pd, flat[:n], _POINT_RADIUS, True)
+                self._fill_circles(self._hover_pd, flat[n:], _HOVER_RADIUS, False)
         for actor, wanted in zip(self._actors, self._wanted):
             actor.SetVisibility(wanted and not behind)
