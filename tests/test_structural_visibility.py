@@ -25,6 +25,7 @@ def _viewer():
     }
     w._filter_section_names = w._filter_thickness_names = w._filter_material_names = None
     w._isolated_selection = []
+    w._measure = types.SimpleNamespace(invalidate=lambda: None)
     w._hidden_items = set()
     w._grid_base = None
     for kind, cases in (("punctual", [1, 2, 1]), ("linear", [2, 2]), ("planar", [1, 3])):
@@ -179,6 +180,7 @@ def _filter_viewer():
     }
     w._filter_section_names = w._filter_thickness_names = w._filter_material_names = None
     w._isolated_selection = []
+    w._measure = types.SimpleNamespace(invalidate=lambda: None)
     w._hidden_items = set()
     w._grid_base = None
     return w

@@ -288,6 +288,7 @@ def test_clear_scene_empties_the_view_selection_filters_and_clip_box():
     w._update_view_overlay = lambda render=True: events.append(("overlay", render))
     w._minimap = types.SimpleNamespace(clear_geometry=lambda: events.append("minimap"))
     w._apply_visibility_state = lambda: events.append("visibility")
+    w._measure = types.SimpleNamespace(mode=None, invalidate=lambda: None)
     w._add_actor(_actor(), role="lines", pickable=True)
     w._clip.activate([0, 1, 0, 1, 0, 1])
     w._selected_items = [{"role": "lines", "index": 0}]

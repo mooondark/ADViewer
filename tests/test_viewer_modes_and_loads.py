@@ -52,6 +52,7 @@ def _modes_viewer():
     w._window_select_mode = False
     w._zoom_window_mode = False
     w._win_pt1 = w._zoom_win_pt1 = (1, 1)
+    w._measure = types.SimpleNamespace(mode=None, invalidate=lambda: None)
     w._flight = types.SimpleNamespace(active=False)
     w.set_flight_mode = lambda active: (log.append(("flight", active)), setattr(w._flight, "active", active))
     w.interactor_style = "orbit"

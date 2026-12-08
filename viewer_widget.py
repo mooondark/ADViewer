@@ -29,6 +29,7 @@ import display_units as du
 import scene_light as _scene_light
 import flight_navigation as _flight_nav
 import minimap as _minimap
+import measure as _measure
 import clip_box as _clip_box
 import grid as _grid
 import model_check_view as _mcv
@@ -616,6 +617,8 @@ class VTKViewerWidget(QFrame):
     zoomWindowModeChanged = Signal(bool)
     # Emis quand le mode "Navigation" (camera libre) est active/desactive.
     flightModeChanged = Signal(bool)
+    # Emis quand l'outil de mesure change : "distance", "angle" ou "" (aucun).
+    measureModeChanged = Signal(str)
     clipBoxChanged = Signal(bool)
     contextMenuRequested = Signal()
     ELEMENT_INDEX_ARRAY = "element_index"
@@ -628,7 +631,9 @@ class VTKViewerWidget(QFrame):
         self._flight = _flight_nav.FlightController(self)
         self._minimap = _minimap.MinimapController(self)
         self._clip = _clip_box.ClipBoxController(self)
-        self._clip.on_box_changed = lambda box: self._minimap.set_clip_footprint(box, self._clip.box_color)
+        self._measure = _measure.MeasureController(self)
+        self._measure_press = None
+        self._clip.on_box_changed = self._on_clip_box_changed
         self.apply_theme()
 
         layout = QVBoxLayout(self)
@@ -814,6 +819,7 @@ class VTKViewerWidget(QFrame):
         self.interactor.AddObserver("MouseMoveEvent", self._on_window_select_mouse_move, 0.5)
         self.interactor.AddObserver("MouseMoveEvent", self._on_flight_mouse_move, 0.5)
         self.interactor.AddObserver("MouseMoveEvent", self._on_clip_mouse_move, 0.6)
+        self.interactor.AddObserver("MouseMoveEvent", self._on_measure_mouse_move, 0.55)
         self._clip_hover_cursor = False
         self.interactor.AddObserver("MouseMoveEvent", self._on_overlay_mouse_move, 0.0)
 
@@ -2543,6 +2549,10 @@ class VTKViewerWidget(QFrame):
         if self._flight.active:
             self._flight.on_right_button_release()
 
+    def _on_clip_box_changed(self, box):
+        self._minimap.set_clip_footprint(box, self._clip.box_color)
+        self._measure.invalidate()
+
     def _on_left_button_press(self, obj, event):
         if self._clip.on_left_press(*self.interactor.GetEventPosition()):
             self.vtk_widget.setFocus()
@@ -2550,6 +2560,10 @@ class VTKViewerWidget(QFrame):
             return
         self.vtk_widget.setFocus()
         x, y = self.interactor.GetEventPosition()
+        if self._measure.mode:
+            self._measure_press = (x, y)
+            self.interactor_style.OnLeftButtonDown()  # l'orbite reste possible
+            return
         if self._window_select_mode or self._zoom_window_mode:
             self._on_rectangle_click((x, y))
         else:
@@ -2598,6 +2612,12 @@ class VTKViewerWidget(QFrame):
         if self._window_select_mode or self._zoom_window_mode:
             return
         x, y = self.interactor.GetEventPosition()
+        if self._measure.mode and self._measure_press:
+            px, py = self._measure_press
+            self._measure_press = None
+            if abs(x - px) <= 3 and abs(y - py) <= 3:
+                self._measure.on_click(x, y)
+            return
         press_pos = self._left_press_pos
         self._left_press_pos = None
         if press_pos is None:
@@ -2628,6 +2648,9 @@ class VTKViewerWidget(QFrame):
             self._flight.on_key_press(key)
             return
         if key in ("Escape", "escape"):
+            if self._measure.mode:
+                self.set_measure_mode(None)
+                return
             if self._window_select_mode:
                 self.set_window_select_mode(False)
                 return
@@ -2669,6 +2692,7 @@ class VTKViewerWidget(QFrame):
         if active == getattr(self, mode_attr):
             return
         if active:
+            self.set_measure_mode(None)
             for other_attr, set_other in (("_window_select_mode", self.set_window_select_mode),
                                           ("_zoom_window_mode", self.set_zoom_window_mode)):
                 if other_attr != mode_attr and getattr(self, other_attr):
@@ -2685,6 +2709,28 @@ class VTKViewerWidget(QFrame):
             self.vtk_widget.unsetCursor()
             self._hide_window_rect()
         changed_signal.emit(active)
+
+    def set_measure_mode(self, mode):
+        """Active l'outil de mesure ("distance" ou "angle") ; None le coupe. Exclusif
+        avec selection fenetre, zoom fenetre et vol."""
+        mode = mode or None
+        if mode == self._measure.mode:
+            return
+        if mode:
+            self.set_window_select_mode(False)
+            self.set_zoom_window_mode(False)
+            self.set_flight_mode(False)
+        self._measure_press = None
+        self._measure.set_mode(mode)
+        if mode:
+            self.vtk_widget.setCursor(Qt.CrossCursor)
+        else:
+            self.vtk_widget.unsetCursor()
+        self.measureModeChanged.emit(mode or "")
+
+    def _on_measure_mouse_move(self, obj, event):
+        if self._measure.mode:
+            self._measure.on_mouse_move(*self.interactor.GetEventPosition())
 
     def _on_flight_mouse_move(self, obj, event):
         if not self._flight.active:
@@ -2993,6 +3039,7 @@ class VTKViewerWidget(QFrame):
         if active == self._flight.active:
             return
         if active:
+            self.set_measure_mode(None)
             self._flight.activate()
         else:
             self._flight.deactivate()
@@ -3191,7 +3238,8 @@ class VTKViewerWidget(QFrame):
                 f"Z : {du.conv(wz, 'length'):.{_n}f} {_u}"
             )
 
-        actor.SetInput(f"{self._current_view_label()}\n{self._overlay_mouse_world_txt}")
+        actor.SetInput("\n".join([self._current_view_label(), self._overlay_mouse_world_txt,
+                                  *self._measure.overlay_lines()]))
         if not actor.GetVisibility():
             actor.SetVisibility(True)
         if render and self.render_window is not None:
@@ -3245,6 +3293,8 @@ class VTKViewerWidget(QFrame):
             self.orientation_widget.SetViewport(*self._ORIENTATION_WIDGET_VIEWPORT_BOTTOM_LEFT)
 
     def clear_scene(self):
+        self.set_measure_mode(None)
+        self._measure.invalidate()
         if self._clip.active:
             self._clip.deactivate()
             self.clipBoxChanged.emit(False)
@@ -4828,6 +4878,7 @@ class VTKViewerWidget(QFrame):
         if not (isolated_by_role or {}).get("support_planar"):
             self.clear_planar_support_result_centroid()
         self._apply_visibility_state()
+        self._measure.invalidate()
         self.renderer.ResetCameraClippingRange()
         self.render_window.Render()
 

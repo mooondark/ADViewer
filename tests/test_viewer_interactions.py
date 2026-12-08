@@ -29,6 +29,8 @@ def _viewer():
     w._zoom_window_mode = False
     w._win_pt1 = None
     w._zoom_win_pt1 = None
+    w._measure = types.SimpleNamespace(mode=None, invalidate=lambda: None)
+    w._measure_press = None
     w._flight = types.SimpleNamespace(active=False, on_key_press=lambda k: log.append(("flight key", k)),
                                       on_right_button_press=lambda: log.append("flight look"))
     w.interactor = types.SimpleNamespace(GetEventPosition=lambda: (40, 30), GetKeySym=lambda: "Escape")
