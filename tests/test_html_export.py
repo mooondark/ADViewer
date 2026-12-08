@@ -166,6 +166,49 @@ def test_payload_nodes_ignore_the_grid_role():
     assert keys and not any(k.startswith("grid") for k in keys)
 
 
+def _wire_viewer(mode="profiles_full"):
+    w = _colored_profiles_viewer(mode)
+    w._lines_actor = _actor(w, w._build_lines_polydata(BARS))
+    w._openings_actor = _actor(w, w._build_loops_wire_polydata(WALLS, openings=True))
+    for actor in (w._lines_actor, w._openings_actor):
+        actor.SetVisibility(0)   # masques en mode profiles, comme dans le viewer
+    w._planar_faces_actor = _actor(w, w._build_faces_polydata(WALLS))
+    w._planar_faces_actor.GetProperty().SetOpacity(1.0)
+    w._show_lines = w._show_planars = True
+    w._transparency_percent = 40
+    w.planar_faces_base_opacity = 0.5
+    return w
+
+
+def test_wire_entries_are_added_with_their_modes_in_a_profile_mode():
+    w = _wire_viewer()
+    assert not any("modes" in e for e in html_export.collect_scene(w))
+    scene = html_export.collect_scene(w, wire=True)
+    assert _entry(scene, "_profiles_actor")["modes"] == ["profiles"]
+    for name in ("_lines_actor", "_openings_actor"):
+        assert _entry(scene, name)["modes"] == ["wire"]
+    lines = _entry(scene, "_lines_actor")
+    assert lines["role"] == "lines" and lines["pickable"] and _cell_count(lines) == len(BARS)
+    faces = _entry(scene, "_planar_faces_actor")
+    assert "modes" not in faces and faces["opacity"] == 1.0
+    assert faces["opacityWire"] == pytest.approx(0.5 * 0.6)
+
+
+def test_wire_is_ignored_outside_a_profile_mode():
+    w = _wire_viewer("wire_hidden")
+    w._lines_actor.SetVisibility(1)
+    scene = html_export.collect_scene(w, wire=True)
+    assert not any("modes" in e or "opacityWire" in e for e in scene)
+    assert sum(e["name"] == "_lines_actor" for e in scene) == 1
+
+
+def test_wire_keeps_the_hidden_types_hidden():
+    w = _wire_viewer()
+    w._show_lines = False
+    names = [e["name"] for e in html_export.collect_scene(w, wire=True)]
+    assert "_lines_actor" not in names and "_openings_actor" in names
+
+
 def test_loads_are_left_out_unless_asked():
     w = _viewer()
     w._punctual_load_actors = [_load_actor(w, [0])]

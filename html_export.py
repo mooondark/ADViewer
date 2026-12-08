@@ -21,7 +21,7 @@ from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to
 import display_units
 from element_properties import property_sheet
 from viewer_config import font_face_css
-from viewer_widget import VTKViewerWidget
+from viewer_widget import VTKViewerWidget, _PROFILE_MODES
 
 # (attribut de l'acteur, role, cliquable)
 _ACTORS = (
@@ -41,6 +41,13 @@ _ACTORS = (
 _COLORS = "export_colors"
 _LOAD_KINDS = ("punctual", "linear", "planar")
 _LOAD_ROLES = tuple(f"{kind}_load" for kind in _LOAD_KINDS)
+# Rendu filaire exporte en plus d'un mode profiles : acteurs propres au rendu profiles, et opacite des faces "faces cachees".
+_PROFILES_ONLY = ("_profiles_actor", "_planar_edges_actor", "_load_areas_actor", "_support_planar_actor")
+_FACE_BASE_OPACITY = {
+    "_planar_faces_actor": "planar_faces_base_opacity",
+    "_load_areas_faces_actor": "load_areas_faces_base_opacity",
+    "_support_planar_faces_actor": "support_planar_faces_base_opacity",
+}
 _PROPS_KEYS = {
     "lines": "line_properties",
     "planars": "planar_properties",
@@ -297,12 +304,14 @@ def _geometry(viewer, polydata):
 
 
 def collect_scene(viewer, selection: set[tuple[str, int]] | None = None, loads: bool = False,
-                  grid: bool = False) -> list[dict]:
-    """Une entree par acteur visible ; selection = {(role, index)}, None = tout ; loads : y compris les charges ; grid : y compris la grille."""
+                  grid: bool = False, wire: bool = False) -> list[dict]:
+    """Une entree par acteur visible ; selection = {(role, index)}, None = tout ; loads : y compris les charges ;
+    grid : y compris la grille ; wire : en mode profiles, y compris le rendu "faces cachees" (champ modes)."""
     scene = []
+    wire = wire and viewer._display_mode in _PROFILE_MODES
 
-    def add(actor, name, role, pickable):
-        if actor is None or not actor.GetVisibility():
+    def add(actor, name, role, pickable, hidden_ok=False, modes=None):
+        if actor is None or not (hidden_ok or actor.GetVisibility()):
             return
         polydata = _displayed_polydata(viewer, actor, name, role, selection)
         if polydata is None or not polydata.GetNumberOfCells():
@@ -327,9 +336,21 @@ def collect_scene(viewer, selection: set[tuple[str, int]] | None = None, loads: 
             "phong": prop.GetInterpolation() == vtk.VTK_PHONG,
             **_geometry(viewer, polydata),
         })
+        if wire:
+            if name in _PROFILES_ONLY:
+                modes = ["profiles"]
+            if modes:
+                scene[-1]["modes"] = modes
+            if name in _FACE_BASE_OPACITY:
+                scene[-1]["opacityWire"] = getattr(viewer, _FACE_BASE_OPACITY[name]) * viewer._transparency_factor()
 
     for name, role, pickable in _ACTORS:
         add(getattr(viewer, name), name, role, pickable)
+    if wire:   # masques en mode profiles
+        if viewer._show_lines:
+            add(viewer._lines_actor, "_lines_actor", "lines", True, hidden_ok=True, modes=["wire"])
+        if viewer._show_planars:
+            add(viewer._openings_actor, "_openings_actor", "planars", False, hidden_ok=True, modes=["wire"])
     if loads:
         for kind in _LOAD_KINDS:
             for i, actor in enumerate(getattr(viewer, f"_{kind}_load_actors")):
@@ -520,6 +541,7 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
             "viewAngle": camera.GetViewAngle(),
             "fit": fit,
         },
+        "wire": any("modes" in entry for entry in scene),
         "actors": [{key: _pack(value) for key, value in entry.items()} for entry in scene],
         "nodes": {key: _pack(value) for key, value in nodes.items()},
         "measure": measure,
