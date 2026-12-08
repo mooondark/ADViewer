@@ -2,21 +2,27 @@
 
 **⚠ La version minimale de l'API est 1.27.1 (version 2027.1) pour utiliser le viewer**
 
+## À paraître
+
+### FR
+- Export HTML : option « Exporter également le rendu filaire », cochée par défaut. Depuis un mode profilés, deux boutons à droite de la page basculent entre profilés et faces cachées (environ 4 % de données en plus).
+- Export HTML : option « Charges masquées à l'ouverture de la page », cochée par défaut : les cases de types de charges sont décochées au chargement.
+
+### EN
+- HTML export: "Also export the wireframe rendering" option, on by default. From a profiles mode, two buttons on the right of the page switch between profiles and hidden faces (about 4 % more data).
+- HTML export: "Loads hidden when the page opens" option, on by default: the load type boxes are unchecked when the page loads.
+
 ## 2.29
 
 ### FR
 - Icônes d'export IFC et d'export PNG harmonisées avec celle d'export HTML.
 - Export HTML : option « Exporter les charges » (Paramètres > Export et calcul > Export HTML), décochée par défaut. Les charges affichées sont exportées avec leurs valeurs, leurs types (ponctuelles, linéaires, surfaciques) et la branche Chargement de l'arbre.
 - Export HTML : option « Exporter la grille », cochée par défaut, et type « Grille » décochable dans la page.
-- Export HTML : option « Exporter également le rendu filaire », cochée par défaut. Depuis un mode profilés, deux boutons à droite de la page basculent entre profilés et faces cachées (environ 4 % de données en plus).
-- Export HTML : option « Charges masquées à l'ouverture de la page », cochée par défaut : les cases de types de charges sont décochées au chargement.
 
 ### EN
 - IFC and PNG export icons made consistent with the HTML export one.
 - HTML export: "Export loads" option (Settings > Export and calculation > HTML export), off by default. Displayed loads are exported with their values, their types (point, linear, surface) and the Loads branch of the tree.
 - HTML export: "Export grid" option, on by default, and a "Grid" type that can be unchecked in the page.
-- HTML export: "Also export the wireframe rendering" option, on by default. From a profiles mode, two buttons on the right of the page switch between profiles and hidden faces (about 4 % more data).
-- HTML export: "Loads hidden when the page opens" option, on by default: the load type boxes are unchecked when the page loads.
 
 ## 2.28
 
