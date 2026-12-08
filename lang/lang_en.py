@@ -528,7 +528,7 @@ MSG_UI = {
     "html_type_support_planar": "Planar supports",
     "html_type_punctual_load": "Point loads",
     "html_type_linear_load": "Linear loads",
-    "html_type_planar_load": "Surface loads",
+    "html_type_planar_load": "Planar loads",
     "html_type_grid": "Grid",
     "html_page_view_profiles": "Profiles",
     "html_page_view_wire": "Wireframe",

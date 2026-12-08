@@ -5,11 +5,11 @@
 ## À paraître
 
 ### FR
-- Export HTML : option « Exporter également le rendu filaire », cochée par défaut. Depuis un mode profilés, deux boutons à droite de la page basculent entre profilés et faces cachées (environ 4 % de données en plus).
+- Export HTML : option « Exporter également le rendu filaire », cochée par défaut. Depuis un mode profilés, deux boutons à droite de la page basculent entre profilés et faces cachées.
 - Export HTML : option « Charges masquées à l'ouverture de la page », cochée par défaut : les cases de types de charges sont décochées au chargement.
 
 ### EN
-- HTML export: "Also export the wireframe rendering" option, on by default. From a profiles mode, two buttons on the right of the page switch between profiles and hidden faces (about 4 % more data).
+- HTML export: "Also export the wireframe rendering" option, on by default. From a profiles mode, two buttons on the right of the page switch between profiles and hidden faces.
 - HTML export: "Loads hidden when the page opens" option, on by default: the load type boxes are unchecked when the page loads.
 
 ## 2.29
