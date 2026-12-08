@@ -775,6 +775,16 @@ def _loads_payload(unchecked=frozenset(), **model):
     return json.loads(_unpack(payload["data"]))
 
 
+def test_payload_lists_the_load_types_hidden_at_opening():
+    w = _viewer()
+    w._lines_actor = _actor(w, w._build_lines_polydata(BARS))
+    scene = html_export.collect_scene(w)
+    args = dict(fit=True, title="T", ui=UI, colors=COLORS, system_label=lambda n: "")
+    assert html_export.build_payload(w, scene, {"line_properties": [{"type_label": "B"}] * 3}, **args)["hiddenTypes"] == []
+    hidden = html_export.build_payload(w, scene, {"line_properties": [{"type_label": "B"}] * 3}, hide_loads=True, **args)
+    assert hidden["hiddenTypes"] == ["punctual_load", "linear_load", "planar_load"]
+
+
 def test_load_sheet_lists_the_viewer_components():
     sheet = html_export.property_sheet("punctual_load", _loads_model()["punctual_loads"][0])
     rows = sheet["sections"][0]["rows"]

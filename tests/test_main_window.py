@@ -136,18 +136,40 @@ def test_html_export_wire_defaults_to_on_and_survives_a_reload(window):
         window.save_config()
 
 
+def test_html_export_loads_hidden_defaults_to_on_and_survives_a_reload(window):
+    assert window.html_export_loads_hidden is True
+    assert _saved(window)["general"]["html_export_loads_hidden"] == "1"
+    window.html_export_loads_hidden = False
+    try:
+        assert _saved(window)["general"]["html_export_loads_hidden"] == "0"
+        window.html_export_loads_hidden = True
+        window._load_or_create_config()
+        assert window.html_export_loads_hidden is False
+    finally:
+        window.html_export_loads_hidden = True
+        window.save_config()
+
+
 def test_html_export_dialog_reports_its_checkboxes(window):
-    dialog = mw.HtmlExportOptionsDialog(False, False, False, window)
-    assert dialog.get_loads() is False and dialog.get_grid() is False and dialog.get_wire() is False
-    dialog = mw.HtmlExportOptionsDialog(True, True, True, window)
-    assert dialog.get_loads() is True and dialog.get_grid() is True and dialog.get_wire() is True and dialog.windowTitle() == mw.tr_ui("html_export_dialog_title")
+    dialog = mw.HtmlExportOptionsDialog(False, True, False, False, window)
+    assert dialog.get_loads() is False and dialog.get_loads_hidden() is True and dialog.get_grid() is False and dialog.get_wire() is False
+    dialog = mw.HtmlExportOptionsDialog(True, False, True, True, window)
+    assert dialog.get_loads() is True and dialog.get_loads_hidden() is False and dialog.get_grid() is True and dialog.get_wire() is True and dialog.windowTitle() == mw.tr_ui("html_export_dialog_title")
+
+
+def test_loads_hidden_checkbox_follows_the_loads_checkbox(window):
+    dialog = mw.HtmlExportOptionsDialog(False, True, True, True, window)
+    assert not dialog._loads_hidden.isEnabled()
+    dialog._loads.setChecked(True)
+    assert dialog._loads_hidden.isEnabled()
 
 
 def test_html_export_dialog_applies_and_saves_the_choice(window, monkeypatch):
     class Accepted:
-        def __init__(self, loads, grid, wire, parent): pass
+        def __init__(self, loads, loads_hidden, grid, wire, parent): pass
         def exec(self): return mw.QDialog.Accepted
         def get_loads(self): return True
+        def get_loads_hidden(self): return False
         def get_grid(self): return False
         def get_wire(self): return False
     saved = []
@@ -155,9 +177,10 @@ def test_html_export_dialog_applies_and_saves_the_choice(window, monkeypatch):
     monkeypatch.setattr(window, "save_config", lambda: saved.append(1))
     window.open_html_export_dialog()
     try:
-        assert window.html_export_loads is True and window.html_export_grid is False and window.html_export_wire is False and saved == [1]
+        assert window.html_export_loads is True and window.html_export_loads_hidden is False and window.html_export_grid is False and window.html_export_wire is False and saved == [1]
     finally:
         window.html_export_loads = False
+        window.html_export_loads_hidden = True
         window.html_export_grid = True
         window.html_export_wire = True
 

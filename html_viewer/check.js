@@ -325,6 +325,17 @@ async function checkPage(browser, file) {
   assert.deepEqual(await box("1.0"), [false, false]);
   assert.ok(!(await page.$eval("#systems", (el) => el.textContent)).includes("Vide"));
 
+  // types de charges decoches a l'ouverture (page du mode filaire) : masques, puis reactives par leur case
+  assert.deepEqual(payload.hiddenTypes, file.endsWith("wireframe.html") ? ["punctual_load", "linear_load", "planar_load"] : []);
+  if (payload.hiddenTypes.length) {
+    const loadBox = () => page.$$eval("#types label", (ls) => ls.map((l) => [l.textContent, l.querySelector("input").checked]));
+    assert.deepEqual((await loadBox()).filter(([, on]) => !on), [[payload.ui.html_type_punctual_load, false]]);
+    const shown = async () => (await counts()).filter((c) => roles.get(c.name) === "punctual_load").some((c) => c.cells > 0);
+    assert.ok(!(await shown()));
+    await page.click("#types label:has(input:not(:checked)) input");
+    assert.ok(await shown());
+  }
+
   // clic
   const keys = [...centers.keys()].sort();
   assert.deepEqual(keys, ["lines:0", "lines:1", "lines:2", "planars:0", "punctual_load:0", "support_punctual:0"]);

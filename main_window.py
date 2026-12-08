@@ -522,7 +522,7 @@ class PngExportConfigDialog(QDialog):
 
 
 class HtmlExportOptionsDialog(QDialog):
-    def __init__(self, loads: bool, grid: bool, wire: bool, parent=None):
+    def __init__(self, loads: bool, loads_hidden: bool, grid: bool, wire: bool, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr_ui("html_export_dialog_title"))
         self.setModal(True)
@@ -530,6 +530,12 @@ class HtmlExportOptionsDialog(QDialog):
         self._loads = QCheckBox(tr_ui("html_export_loads"))
         self._loads.setChecked(bool(loads))
         layout.addWidget(self._loads)
+        self._loads_hidden = QCheckBox(tr_ui("html_export_loads_hidden"))
+        self._loads_hidden.setChecked(bool(loads_hidden))
+        self._loads_hidden.setEnabled(self._loads.isChecked())
+        self._loads_hidden.setStyleSheet("margin-left: 20px;")
+        self._loads.toggled.connect(self._loads_hidden.setEnabled)
+        layout.addWidget(self._loads_hidden)
         self._grid = QCheckBox(tr_ui("html_export_grid"))
         self._grid.setChecked(bool(grid))
         layout.addWidget(self._grid)
@@ -543,6 +549,9 @@ class HtmlExportOptionsDialog(QDialog):
 
     def get_loads(self) -> bool:
         return self._loads.isChecked()
+
+    def get_loads_hidden(self) -> bool:
+        return self._loads_hidden.isChecked()
 
     def get_grid(self) -> bool:
         return self._grid.isChecked()
@@ -1608,6 +1617,7 @@ class MainWindow(QMainWindow):
         self.png_export_scale = DEFAULT_PNG_EXPORT_SCALE
         self.png_export_mode = DEFAULT_PNG_EXPORT_MODE
         self.html_export_loads = False
+        self.html_export_loads_hidden = True
         self.html_export_grid = True
         self.html_export_wire = True
         self.calc_ef_timeout = DEFAULT_CALC_EF_TIMEOUT
@@ -1759,6 +1769,7 @@ class MainWindow(QMainWindow):
             "png_export_scale": str(self.png_export_scale),
             "png_export_mode": self.png_export_mode,
             "html_export_loads": "1" if self.html_export_loads else "0",
+            "html_export_loads_hidden": "1" if self.html_export_loads_hidden else "0",
             "html_export_grid": "1" if self.html_export_grid else "0",
             "html_export_wire": "1" if self.html_export_wire else "0",
             "calc_ef_timeout": str(self.calc_ef_timeout),
@@ -1867,6 +1878,7 @@ class MainWindow(QMainWindow):
                 loaded_png_mode = DEFAULT_PNG_EXPORT_MODE
             self.png_export_mode = loaded_png_mode
             self.html_export_loads = str(general.get("html_export_loads", "0")).strip().lower() in ("1", "true")
+            self.html_export_loads_hidden = str(general.get("html_export_loads_hidden", "1")).strip().lower() in ("1", "true")
             self.html_export_grid = str(general.get("html_export_grid", "1")).strip().lower() in ("1", "true")
             self.html_export_wire = str(general.get("html_export_wire", "1")).strip().lower() in ("1", "true")
             if not (cfg.has_section("general") and "png_export_mode" in cfg["general"]):
@@ -5821,6 +5833,7 @@ class MainWindow(QMainWindow):
                     unchecked_systems=self._unchecked_system_eids()
                     | {html_export.load_case_node_key(eid) for eid in self._hidden_load_cases},
                     loads_root_label=tr_ui("loads_tree_root"),
+                    hide_loads=self.html_export_loads and self.html_export_loads_hidden,
                     icons=self._html_view_icons(),
                 )
                 html_export.write_atomic(out_path, html_export.render_html(payload, bundle))
@@ -6871,10 +6884,12 @@ class MainWindow(QMainWindow):
         self.log(tr_log("png_export_mode_set", label=label))
 
     def open_html_export_dialog(self):
-        dlg = HtmlExportOptionsDialog(self.html_export_loads, self.html_export_grid, self.html_export_wire, self)
+        dlg = HtmlExportOptionsDialog(
+            self.html_export_loads, self.html_export_loads_hidden, self.html_export_grid, self.html_export_wire, self)
         if dlg.exec() != QDialog.Accepted:
             return
         self.html_export_loads = dlg.get_loads()
+        self.html_export_loads_hidden = dlg.get_loads_hidden()
         self.html_export_grid = dlg.get_grid()
         self.html_export_wire = dlg.get_wire()
         self.save_config()

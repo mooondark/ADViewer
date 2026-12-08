@@ -435,6 +435,7 @@ MSG_UI = {
     "menu_html_export": "HTML export",
     "html_export_dialog_title": "Export options",
     "html_export_loads": "Export loads",
+    "html_export_loads_hidden": "Loads hidden when the page opens",
     "html_export_grid": "Export grid",
     "html_export_wire": "Also export the wireframe rendering",
     "menu_calc_ef": "FE calculation",

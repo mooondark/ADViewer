@@ -508,7 +508,7 @@ def _pack(value):
 
 def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, title: str, ui: dict, colors: dict,
                   system_label, unchecked_systems=frozenset(), icons: dict | None = None,
-                  loads_root_label: str = "") -> dict:
+                  loads_root_label: str = "", hide_loads: bool = False) -> dict:
     """Donnees de la page ; proprietes et systemes limites aux elements presents dans la scene."""
     present = present_items(scene)
     nodes = collect_nodes(viewer, {item for item in present if item[0] not in _LOAD_ROLES})
@@ -548,6 +548,7 @@ def build_payload(viewer, scene: list[dict], model_data: dict, *, fit: bool, tit
             "fit": fit,
         },
         "wire": any("modes" in entry for entry in scene),
+        "hiddenTypes": list(_LOAD_ROLES) if hide_loads else [],   # types decoches a l'ouverture de la page
         "actors": [{key: _pack(value) for key, value in entry.items()} for entry in scene],
         "nodes": {key: _pack(value) for key, value in nodes.items()},
         "measure": measure,

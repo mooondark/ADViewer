@@ -374,6 +374,10 @@ function buildPanels() {
     const label = make("label");
     const box = checkbox((checked) => setTypeVisible(role, checked));
     roleBoxes.set(role, box);
+    if (payload.hiddenTypes?.includes(role)) {
+      box.checked = false;
+      hiddenRoles.add(role);
+    }
     label.append(box, make("span", ui[`html_type_${role}`]));
     types.append(label);
   }

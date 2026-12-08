@@ -95,7 +95,7 @@ def main(out, mode="profiles_hidden"):
     scene = html_export.collect_scene(viewer, loads=True, grid=True, wire=True)
     payload = html_export.build_payload(
         viewer, scene, data, fit=False, title="Modèle d'essai", ui=UI, colors=COLORS,
-        system_label=lambda node: node["name"], unchecked_systems=UNCHECKED, icons=ICONS, loads_root_label="Chargement",
+        system_label=lambda node: node["name"], unchecked_systems=UNCHECKED, icons=ICONS, loads_root_label="Chargement", hide_loads=(mode == "wireframe"),
     )
     with open(os.path.join(HERE, "viewer.bundle.js"), encoding="utf-8") as f:
         bundle = f.read()

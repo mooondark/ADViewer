@@ -265,6 +265,12 @@ def test_the_wire_option_reaches_the_scene_collection(monkeypatch, flag):
     assert seen["collect_scene"].call_args.kwargs["wire"] is flag
 
 
+@pytest.mark.parametrize("loads, hidden, expected", [(True, True, True), (True, False, False), (False, True, False)])
+def test_loads_are_hidden_at_opening_only_when_exported_and_asked(monkeypatch, loads, hidden, expected):
+    seen = _export(monkeypatch, _host(html_export_loads=loads, html_export_loads_hidden=hidden))
+    assert seen["build_payload"].call_args.kwargs["hide_loads"] is expected
+
+
 class _Timer:
     def isActive(self):
         return True

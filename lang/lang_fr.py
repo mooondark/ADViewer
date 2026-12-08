@@ -435,6 +435,7 @@ MSG_UI = {
     "menu_html_export": "Export HTML",
     "html_export_dialog_title": "Options d'export",
     "html_export_loads": "Exporter les charges",
+    "html_export_loads_hidden": "Charges masquées à l'ouverture de la page",
     "html_export_grid": "Exporter la grille",
     "html_export_wire": "Exporter également le rendu filaire",
     "menu_calc_ef": "Calcul EF",
