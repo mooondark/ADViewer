@@ -1506,6 +1506,8 @@ _DISPLAY_MODE_LOG_MAP = {
 _PROFILE_MODES = ("profiles_hidden", "profiles_full", "profiles_wire")
 
 
+_LINEAR_ROLES = frozenset({"lines", "line", "linear", "element_linear"})
+
 _EXPORT_COMP_KIND = {
     "dx": "section_length", "dy": "section_length", "dz": "section_length", "d": "section_length",
     "fx": "force", "fy": "force", "fz": "force",
@@ -5540,26 +5542,24 @@ class MainWindow(QMainWindow):
 
     def _get_selected_linear_element_export_info(self):
         selected_info = self._get_current_selected_support_info()
-        if not selected_info:
+        if not selected_info or str(selected_info.get("role") or "").strip() not in _LINEAR_ROLES:
             return None
-        role = str(selected_info.get("role") or "").strip()
-        if role not in ("lines", "line", "linear", "element_linear"):
-            return None
-        index = int(selected_info.get("index", -1))
-        eid = int(selected_info.get("eid"))
-        props_list = list((self.current_model_data or {}).get("line_properties", []) or [])
-        props = props_list[index] if 0 <= index < len(props_list) and isinstance(props_list[index], dict) else {}
-        name = str(props.get("base_type_label") or props.get("type_label") or tr_ui("prop_linear_element")).strip()
-        user_id = str(props.get("user_id") or eid).strip()
-        return {"eid": eid, "index": index, "name": name, "user_id": user_id, "props": props}
+        return self._line_export_info(int(selected_info.get("index", -1)), int(selected_info.get("eid")))
 
     def _linear_export_info_for_index(self, index: int):
         eids = list((self.current_model_data or {}).get("line_eids", []) or [])
-        if index < 0 or index >= len(eids) or eids[index] is None:
+        if not 0 <= index < len(eids) or eids[index] is None:
             return None
-        eid = int(eids[index])
+        return self._line_export_info(index, int(eids[index]))
+
+    def _line_properties(self, index: int) -> dict:
         props_list = list((self.current_model_data or {}).get("line_properties", []) or [])
-        props = props_list[index] if 0 <= index < len(props_list) and isinstance(props_list[index], dict) else {}
+        props = props_list[index] if 0 <= index < len(props_list) else None
+        return props if isinstance(props, dict) else {}
+
+    def _line_export_info(self, index: int, eid: int) -> dict:
+        """Nom et identifiant d'un element filaire dans le classeur exporte."""
+        props = self._line_properties(index)
         name = str(props.get("base_type_label") or props.get("type_label") or tr_ui("prop_linear_element")).strip()
         user_id = str(props.get("user_id") or eid).strip()
         return {"eid": eid, "index": index, "name": name, "user_id": user_id}
@@ -5667,8 +5667,7 @@ class MainWindow(QMainWindow):
     def _multi_linear_export_infos(self) -> list:
         """Elements d'une selection multiple entierement filaire, sinon liste vide."""
         multi = list(self._current_multi_selection or [])
-        linear_roles = {"lines", "line", "linear", "element_linear"}
-        if len(multi) < 2 or not all(str(it.get("role") or "") in linear_roles for it in multi):
+        if len(multi) < 2 or not all(str(it.get("role") or "") in _LINEAR_ROLES for it in multi):
             return []
         infos = (self._linear_export_info_for_index(int(it.get("index", -1))) for it in multi)
         return [info for info in infos if info]
