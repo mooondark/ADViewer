@@ -128,3 +128,16 @@ def test_axis_and_placement():
     axis = shape.Representations[0].Items[0]
     assert [p.Coordinates for p in axis.Points] == [(0.0, 0.0, 0.0), (0.0, 0.0, 10.0)]
     assert placement.RelativePlacement.Axis.DirectionRatios == (1.0, 0.0, 0.0)
+
+
+def test_vertical_excentration_moves_the_profiles_vertically_only():
+    el = {"sectionExcentration": {"option": "centre_haut"}}
+    for plain, moved in zip(_volumes(_haunch()), _volumes(_haunch(), el=el)):
+        for face in (0, 1):
+            for a, b in zip(_face(moved, face), _face(plain, face)):
+                assert a[0] == b[0] and a[1] != b[1]
+
+
+def test_a_length_of_one_nanometre_is_not_zero():
+    # ni volume ni axe seul : le jarret n'a pas de longueur exploitable
+    assert _shape(_haunch(), length=1e-9) == (None, None, False)

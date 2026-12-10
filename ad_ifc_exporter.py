@@ -761,68 +761,64 @@ def section_pts3_local(station, poly2):
     return [[float(x), float(y), z] for x, y in poly2]
 
 
+def _haunch_lengths(haunch_start, haunch_end, length: float, beam_dir):
+    """Longueurs des deux jarrets, reduites en proportion s'ils se recouvrent."""
+    hs_len = min(length, haunch_length_along_axis(haunch_start, length, beam_dir))
+    he_len = min(length, haunch_length_along_axis(haunch_end, length, beam_dir))
+    if hs_len + he_len > length:
+        scale = length / (hs_len + he_len)
+        return hs_len * scale, he_len * scale
+    return hs_len, he_len
+
+
+def _haunch_polygons(sec, haunch, sections, base_dims, beam_type, excentration, angle):
+    """(profil libre, profil de raccord a la barre) pour chaque cote porte par le jarret."""
+    dims = apply_haunch_height(base_dims, resolve_haunch_section_dims(sec, haunch, sections, beam_type), haunch)
+    polygon = i_section_polygon(dims)
+    position = haunch.get('haunchPosition')
+    base_depth = float(base_dims.get('depth', 0.30))
+    for dy in haunch_profile_offsets(base_depth, dims.get('depth', base_depth), position):
+        shifted = offset_polygon2(polygon, dy)
+        contact = clamp_contact_polygon(shifted, base_depth, position, dy)
+        yield tuple(rotate_poly2(translate_polygon2(p, dx=excentration[0], dy=excentration[1]), angle)
+                    for p in (shifted, contact))
+
+
+def _loft_between(w: IfcWriter, z0, poly0, z1, poly1):
+    return w.loft_brep_item([section_pts3_local(z0, poly0), section_pts3_local(z1, poly1)])
+
+
 def linear_haunch_body_shape(w: IfcWriter, el: dict, start, end, sec: dict, beam_type: str, sec_name: str, haunch_start: dict, haunch_end: dict, sections: dict):
     axis_vec = vec_sub(end, start)
     length = vec_len(axis_vec)
     if length < 1e-9:
         return w.shape_axis_curve([start, end]), None, False
-    beam_dir = vec_norm(axis_vec)
-    section_x = _section_x_axis(beam_dir)
-    base_dims = default_linear_dims(sec, beam_type)
-    if str(base_dims.get('kind', '')).upper() != 'I' or not is_i_or_h_catalog_section(sec):
+    if not is_i_or_h_catalog_section(sec):
         return None, None, False
-
-    hs_len = min(length, haunch_length_along_axis(haunch_start, length, beam_dir))
-    he_len = min(length, haunch_length_along_axis(haunch_end, length, beam_dir))
-    if hs_len + he_len > length and (hs_len + he_len) > 1e-9:
-        scale = length / (hs_len + he_len)
-        hs_len *= scale
-        he_len *= scale
-
-    hs_active = hs_len > 1e-6 and str((haunch_start or {}).get('haunchPosition') or '').lower() != 'no_haunch'
-    he_active = he_len > 1e-6 and str((haunch_end or {}).get('haunchPosition') or '').lower() != 'no_haunch'
+    beam_dir = vec_norm(axis_vec)
+    hs_len, he_len = _haunch_lengths(haunch_start, haunch_end, length, beam_dir)
+    # longueur nulle : jarret absent ou "no_haunch" (haunch_length_along_axis)
+    hs_active = hs_len > 1e-6
+    he_active = he_len > 1e-6
     if not hs_active and not he_active:
         return None, None, False
 
-    ex_dx, ex_dy = section_excentration_translation_local(el, base_dims)
-    ang = section_orientation_angle_rad(el)
-    base_poly = translate_polygon2(i_section_polygon(base_dims), dx=ex_dx, dy=ex_dy)
-    body_items = [w.loft_brep_item([
-        section_pts3_local(0.0, rotate_poly2(base_poly, ang)),
-        section_pts3_local(length, rotate_poly2(base_poly, ang))
-    ])]
-    base_depth = float(base_dims.get('depth', 0.30))
+    base_dims = default_linear_dims(sec, beam_type)
+    excentration = section_excentration_translation_local(el, base_dims)
+    angle = section_orientation_angle_rad(el)
+    base_poly = rotate_poly2(translate_polygon2(i_section_polygon(base_dims), dx=excentration[0], dy=excentration[1]), angle)
+    body_items = [_loft_between(w, 0.0, base_poly, length, base_poly)]
+
+    def polygons(haunch):
+        return _haunch_polygons(sec, haunch, sections, base_dims, beam_type, excentration, angle)
 
     if hs_active:
-        hs_ref = resolve_haunch_section_dims(sec, haunch_start, sections, beam_type)
-        hs_dims = apply_haunch_height(base_dims, hs_ref, haunch_start)
-        hs_poly = i_section_polygon(hs_dims)
-        for dy in haunch_profile_offsets(base_depth, hs_dims.get('depth', base_depth), haunch_start.get('haunchPosition')):
-            outer_poly = translate_polygon2(offset_polygon2(hs_poly, dy), dx=ex_dx, dy=ex_dy)
-            inner_poly = translate_polygon2(clamp_contact_polygon(offset_polygon2(hs_poly, dy), base_depth, haunch_start.get('haunchPosition'), dy), dx=ex_dx, dy=ex_dy)
-            outer_poly = rotate_poly2(outer_poly, ang)
-            inner_poly = rotate_poly2(inner_poly, ang)
-            body_items.append(w.loft_brep_item([
-                section_pts3_local(0.0, outer_poly),
-                section_pts3_local(hs_len, inner_poly),
-            ]))
-
+        body_items += [_loft_between(w, 0.0, outer, hs_len, contact) for outer, contact in polygons(haunch_start)]
     if he_active:
-        he_ref = resolve_haunch_section_dims(sec, haunch_end, sections, beam_type)
-        he_dims = apply_haunch_height(base_dims, he_ref, haunch_end)
-        he_poly = i_section_polygon(he_dims)
         z0 = max(0.0, length - he_len)
-        for dy in haunch_profile_offsets(base_depth, he_dims.get('depth', base_depth), haunch_end.get('haunchPosition')):
-            outer_poly = translate_polygon2(offset_polygon2(he_poly, dy), dx=ex_dx, dy=ex_dy)
-            inner_poly = translate_polygon2(clamp_contact_polygon(offset_polygon2(he_poly, dy), base_depth, haunch_end.get('haunchPosition'), dy), dx=ex_dx, dy=ex_dy)
-            outer_poly = rotate_poly2(outer_poly, ang)
-            inner_poly = rotate_poly2(inner_poly, ang)
-            body_items.append(w.loft_brep_item([
-                section_pts3_local(z0, inner_poly),
-                section_pts3_local(length, outer_poly),
-            ]))
+        body_items += [_loft_between(w, z0, contact, length, outer) for outer, contact in polygons(haunch_end)]
 
-    placement = w.local_placement(None, start, beam_dir, section_x)
+    placement = w.local_placement(None, start, beam_dir, _section_x_axis(beam_dir))
     local_axis_pts = [[0.0, 0.0, 0.0], [0.0, 0.0, length]]
     shape = w.shape_axis_and_body_items(local_axis_pts, body_items, body_type='Brep')
     return shape, placement, True
