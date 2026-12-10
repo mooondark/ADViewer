@@ -865,43 +865,97 @@ def linear_body_shape(w: IfcWriter, el: dict, start, end, sec: dict, beam_type: 
     shape = w.shape_axis_and_body(local_axis_pts, body)
     return shape, placement
 
+# entite IFC selon un mot du type de barre ; IFCBEAM par defaut
+_LINEAR_ENTITIES = (("IFCCOLUMN", ("column", "bar", "strut")), ("IFCMEMBER", ("tie", "cable")))
+
+
+def _with_material_name(sec: dict, name):
+    """La section, completee du nom du materiau si elle n'en porte pas."""
+    return {"materialName": name, **sec} if name else sec
+
+
+def _has_local_haunch(sec: dict, beam_type: str, haunch_start: dict, haunch_end: dict) -> bool:
+    if str(beam_type).lower() == 'variablebeam' or not is_i_or_h_catalog_section(sec):
+        return False
+    return any(str(h.get('haunchPosition') or '').lower() != 'no_haunch' for h in (haunch_start, haunch_end))
+
+
+def _linear_product_shape(w: IfcWriter, el, start, end, sec, sec_end, beam_type, sections):
+    """(forme, placement, jarret exporte) : forme a jarrets si possible, sinon forme courante."""
+    haunch_start = el.get("haunchStart") or {}
+    haunch_end = el.get("haunchEnd") or {}
+    shape, placement, haunch_exported = None, None, False
+    if _has_local_haunch(sec, beam_type, haunch_start, haunch_end):
+        shape, placement, haunch_exported = linear_haunch_body_shape(
+            w, el, start, end, sec, beam_type, sec.get("name"), haunch_start, haunch_end, sections)
+    if shape is None:
+        shape, placement = linear_body_shape(
+            w, el, start, end, sec, beam_type, sec.get("name"), sec_end, sec_end.get("name"))
+    return shape, placement, haunch_exported
+
+
+def _linear_entity(beam_type) -> str:
+    role = str(beam_type).lower()
+    return next((entity for entity, words in _LINEAR_ENTITIES if any(word in role for word in words)), "IFCBEAM")
+
+
+def _linear_section_offset(el, sec: dict, beam_type, combined):
+    """(dy, dz) de l'excentrement de la section dans le repere local."""
+    if not combined:
+        return section_excentration_translation_local(el, default_linear_dims(sec, beam_type))
+    polygons = (combined_member_polygons(combined) or {}).get('polygons') or []
+    return section_excentration_translation_from_bounds(el, polygon_set_bounds(polygons))
+
+
+def _haunch_display_type(haunch: dict):
+    section_type = haunch.get('haunchSectionType')
+    return 'identical' if str(section_type or '').lower() in ('precedent', 'suivant') else section_type
+
+
+def _linear_metadata(el, beam_type, mat_name, sec: dict, sec_end: dict, haunch_exported) -> dict:
+    haunch_start = el.get("haunchStart") or {}
+    haunch_end = el.get("haunchEnd") or {}
+    combined = parse_combined_section(sec)
+    dy, dz = _linear_section_offset(el, sec, beam_type, combined)
+    return {
+        "AD_Type": el.get("type"),
+        "AD_UserID": el.get("userID"),
+        "AD_GeneralBeamType": beam_type,
+        "AD_LinearElementType": el.get("linearElementType"),
+        "AD_Material": mat_name,
+        "AD_Section": sec.get("name"),
+        "AD_SectionType": sec.get("type"),
+        "AD_SectionEnd": sec_end.get("name"),
+        "AD_SectionEndType": sec_end.get("type"),
+        "AD_HasSectionEnd": bool(sec_end),
+        "AD_IsTaperedExport": str(beam_type).lower() == 'variablebeam' and bool(sec_end),
+        "AD_HaunchStartPosition": haunch_start.get("haunchPosition"),
+        "AD_HaunchEndPosition": haunch_end.get("haunchPosition"),
+        "AD_HaunchExported": haunch_exported,
+        "AD_HaunchStartDisplaySectionType": _haunch_display_type(haunch_start),
+        "AD_HaunchEndDisplaySectionType": _haunch_display_type(haunch_end),
+        "AD_RelaxationExported": False,
+        "AD_CombinedSection": bool(combined),
+        "AD_CombinedSectionCode": (combined or {}).get("code"),
+        "AD_SectionExcentrationOption": section_excentration_option_normalized(el),
+        "AD_SectionOffsetYZ": f"{f3(dy)},{f3(dz)}",
+        "AD_SectionOrientationAngleDeg": section_orientation_angle_deg(el),
+    }
+
+
 def add_linear_product(w: IfcWriter, el, materials, sections):
     start = point3(el["geomPtStart"])
     end = point3(el["geomPtEnd"])
-    sec = sections.get(eid_value(el.get("section"))) or {}
+    mat_name = (materials.get(eid_value(el.get("material"))) or {}).get("name")
+    sec = _with_material_name(sections.get(eid_value(el.get("section"))) or {}, mat_name)
     sec_end = sections.get(eid_value(el.get("sectionEnd"))) or {}
-    mat = materials.get(eid_value(el.get("material"))) or {}
-    if mat.get("name"):
-        sec = dict(sec)
-        sec.setdefault("materialName", mat.get("name"))
-        if sec_end:
-            sec_end = dict(sec_end)
-            sec_end.setdefault("materialName", mat.get("name"))
-    sec_name = sec.get("name")
-    sec_end_name = sec_end.get("name")
+    if sec_end:
+        sec_end = _with_material_name(sec_end, mat_name)
     beam_type = el.get("generalBeamType") or ""
-    haunch_start = el.get("haunchStart") or {}
-    haunch_end = el.get("haunchEnd") or {}
-    has_local_haunch = str(beam_type).lower() != 'variablebeam' and is_i_or_h_catalog_section(sec) and (
-        str(haunch_start.get('haunchPosition') or '').lower() != 'no_haunch' or
-        str(haunch_end.get('haunchPosition') or '').lower() != 'no_haunch'
-    )
-    haunch_exported = False
-    if has_local_haunch:
-        shape, placement, haunch_exported = linear_haunch_body_shape(w, el, start, end, sec, beam_type, sec_name, haunch_start, haunch_end, sections)
-    else:
-        shape, placement = None, None
-    if shape is None:
-        shape, placement = linear_body_shape(w, el, start, end, sec, beam_type, sec_name, sec_end, sec_end_name)
-    role = str(beam_type).lower()
-    entity = "IFCBEAM"
-    if any(x in role for x in ["column", "bar", "strut"]):
-        entity = "IFCCOLUMN"
-    elif any(x in role for x in ["tie", "cable"]):
-        entity = "IFCMEMBER"
+    shape, placement, haunch_exported = _linear_product_shape(w, el, start, end, sec, sec_end, beam_type, sections)
     name = f"Linear_{el.get('userID', 'NA')}"
     product = w.add(
-        entity,
+        _linear_entity(beam_type),
         w.s(guid22()),
         w.owner_history,
         w.s(name),
@@ -913,38 +967,9 @@ def add_linear_product(w: IfcWriter, el, materials, sections):
         ".NOTDEFINED.",
     )
     w.contained.append(product)
-    w.assign_material(product, mat.get("name"))
-    debug_option = section_excentration_option_normalized(el)
-    debug_dims = default_linear_dims(sec, beam_type)
-    debug_dy, debug_dz = section_excentration_translation_local(el, debug_dims)
-    if parse_combined_section(sec):
-        combo_def = combined_member_polygons(parse_combined_section(sec)) or {}
-        debug_polys = combo_def.get('polygons') or []
-        debug_dy, debug_dz = section_excentration_translation_from_bounds(el, polygon_set_bounds(debug_polys))
-    w.add_pset(product, "Pset_AD_Metadata", {
-        "AD_Type": el.get("type"),
-        "AD_UserID": el.get("userID"),
-        "AD_GeneralBeamType": beam_type,
-        "AD_LinearElementType": el.get("linearElementType"),
-        "AD_Material": mat.get("name"),
-        "AD_Section": sec_name,
-        "AD_SectionType": sec.get("type"),
-        "AD_SectionEnd": sec_end_name,
-        "AD_SectionEndType": sec_end.get("type"),
-        "AD_HasSectionEnd": bool(sec_end),
-        "AD_IsTaperedExport": str(beam_type).lower() == 'variablebeam' and bool(sec_end),
-        "AD_HaunchStartPosition": haunch_start.get("haunchPosition"),
-        "AD_HaunchEndPosition": haunch_end.get("haunchPosition"),
-        "AD_HaunchExported": haunch_exported,
-        "AD_HaunchStartDisplaySectionType": ('identical' if str(haunch_start.get('haunchSectionType') or '').lower() in ('precedent', 'suivant') else haunch_start.get('haunchSectionType')),
-        "AD_HaunchEndDisplaySectionType": ('identical' if str(haunch_end.get('haunchSectionType') or '').lower() in ('precedent', 'suivant') else haunch_end.get('haunchSectionType')),
-        "AD_RelaxationExported": False,
-        "AD_CombinedSection": bool(parse_combined_section(sec)),
-        "AD_CombinedSectionCode": (parse_combined_section(sec) or {}).get("code"),
-        "AD_SectionExcentrationOption": debug_option,
-        "AD_SectionOffsetYZ": f"{f3(debug_dy)},{f3(debug_dz)}",
-        "AD_SectionOrientationAngleDeg": section_orientation_angle_deg(el),
-    })
+    w.assign_material(product, mat_name)
+    w.add_pset(product, "Pset_AD_Metadata",
+               _linear_metadata(el, beam_type, mat_name, sec, sec_end, haunch_exported))
 
 
 def add_planar_product(w: IfcWriter, el, materials):
