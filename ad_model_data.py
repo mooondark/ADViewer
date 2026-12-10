@@ -2520,6 +2520,47 @@ def _build_geometry_payload(ids_data: dict, objects_data: dict, refs_data: dict)
     }
 
 
+def _mesh_node(point: dict) -> tuple:
+    try:
+        return (float(point.get("x", 0.0)), float(point.get("y", 0.0)), float(point.get("z", 0.0)))
+    except (TypeError, ValueError):
+        return (0.0, 0.0, 0.0)
+
+
+def _mesh_element_eid(element):
+    """EID d'un MeshElement ; None ou 0 s'il n'en a pas d'exploitable."""
+    if not isinstance(element, dict):
+        return None
+    id_obj = element.get("id") or {}
+    return int(id_obj.get("value", 0)) if isinstance(id_obj, dict) else None
+
+
+def _mesh_faces(matrix) -> list:
+    """Faces (au moins 3 noeuds) d'une Int32Matrix column-major : rows noeuds par face, cols faces."""
+    if not isinstance(matrix, dict):
+        return []
+    data = matrix.get("_data") or []
+    rows = int(matrix.get("rows") or 0)
+    cols = int(matrix.get("cols") or 0)
+    if not data or rows < 3:
+        return []
+    if cols <= 0:
+        cols = len(data) // rows
+    faces = ([int(i) for i in data[start:start + rows]] for start in range(0, cols * rows, rows))
+    return [face for face in faces if len(face) >= 3]
+
+
+def _mesh_faces_by_eid(elements) -> dict:
+    """Chaque MeshElement : { "id": {"value": eid}, "connectivity": Int32Matrix }."""
+    mesh_by_eid: dict = {}
+    for element in elements:
+        eid = _mesh_element_eid(element)
+        faces = _mesh_faces(element.get("connectivity") or {}) if eid else []
+        if faces:
+            mesh_by_eid[eid] = faces
+    return mesh_by_eid
+
+
 def read_fem_mesh(host: str, element_eids: list = None) -> tuple:
     """Récupère les nœuds et la connectivité du maillage FEM depuis l'API.
 
@@ -2537,58 +2578,15 @@ def read_fem_mesh(host: str, element_eids: list = None) -> tuple:
     if not raw_nodes:
         return [], {}
 
-    nodes = []
-    for pt in raw_nodes:
-        if not isinstance(pt, dict):
-            continue
-        try:
-            nodes.append((float(pt.get("x", 0.0)), float(pt.get("y", 0.0)), float(pt.get("z", 0.0))))
-        except (TypeError, ValueError):
-            nodes.append((0.0, 0.0, 0.0))
+    # les points illisibles sont places a l'origine pour garder les index de la connectivite
+    nodes = [_mesh_node(point) for point in raw_nodes if isinstance(point, dict)]
 
     try:
         raw_conn = get_mesh_connectivity(host, element_eids)
     except Exception:
         return nodes, {}
 
-    # Chaque MeshElement : { "id": {"value": eid}, "connectivity": Int32Matrix }
-    # Int32Matrix (column-major) : { "_data": [...], "rows": nœuds/élément, "cols": nb éléments }
-    mesh_by_eid: dict = {}
-    for elem in (raw_conn or []):
-        if not isinstance(elem, dict):
-            continue
-
-        # Récupération de l'EID
-        id_obj = elem.get("id") or {}
-        eid = int(id_obj.get("value", 0)) if isinstance(id_obj, dict) else None
-        if not eid:
-            continue
-
-        matrix = elem.get("connectivity") or {}
-        if not isinstance(matrix, dict):
-            continue
-
-        raw_data = matrix.get("_data") or []
-        rows = int(matrix.get("rows") or 0)   # nœuds par face
-        cols = int(matrix.get("cols") or 0)   # nombre de faces
-
-        if not raw_data or rows < 3:
-            continue
-
-        if cols <= 0 and rows > 0:
-            cols = len(raw_data) // rows
-
-        faces = []
-        for j in range(cols):
-            start = j * rows
-            face = [int(raw_data[start + i]) for i in range(rows) if start + i < len(raw_data)]
-            if len(face) >= 3:
-                faces.append(face)
-
-        if faces:
-            mesh_by_eid[eid] = faces
-
-    return nodes, mesh_by_eid
+    return nodes, _mesh_faces_by_eid(raw_conn or [])
 
 
 def extract_model_geometry(host: str, fto_path: str, progress_callback=None, session_manager=None, expect_results: bool = False, api_version=None) -> ModelDataDict:
