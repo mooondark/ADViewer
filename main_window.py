@@ -1509,6 +1509,37 @@ _PROFILE_MODES = ("profiles_hidden", "profiles_full", "profiles_wire")
 _LINEAR_ROLES = VTKViewerWidget._LINE_ROLE_ALIASES
 
 
+_EID_LIST_BY_ROLE = {
+    **dict.fromkeys(_LINEAR_ROLES, "line_eids"),
+    **dict.fromkeys(VTKViewerWidget._PLANAR_ROLE_ALIASES, "planar_eids"),
+    "support_punctual": "punctual_support_eids",
+    "support_linear": "linear_support_eids",
+    "support_planar": "planar_support_eids",
+}
+
+
+def _int_or_none(value):
+    try:
+        return int(value)
+    except Exception:
+        return None
+
+
+def _eid_from_properties(props):
+    """Eid d'une barre : cles directes, sinon paires libelle / valeur des lignes affichees."""
+    if not isinstance(props, dict):
+        return None
+    for key in ("eid", "id", "element_id"):
+        eid = _int_or_none(props.get(key))
+        if eid is not None:
+            return eid
+    rows = list(props.get("rows", []) or [])
+    for label, value in zip(rows[::2], rows[1::2]):
+        if str(label or "").strip().lower() in ("eid", "id", "element id"):
+            return _int_or_none(str(value).strip())
+    return None
+
+
 def _load_panel(role):
     return role + "s", lambda window, item: window._render_load_properties(role, item), f"prop_no_{role}"
 
@@ -5093,46 +5124,24 @@ class MainWindow(QMainWindow):
     def _get_current_selected_support_info(self):
         selection = dict(self.current_analysis_selection or {})
         role = selection.get("role")
-        if role in ("lines", "line", "linear", "element_linear"):
-            eids = list((self.current_model_data or {}).get("line_eids", []) or [])
-            if not eids:
-                for props in list((self.current_model_data or {}).get("line_properties", []) or []):
-                    eid = None
-                    if isinstance(props, dict):
-                        for key in ("eid", "id", "element_id"):
-                            if props.get(key) is not None:
-                                try:
-                                    eid = int(props.get(key))
-                                except Exception:
-                                    eid = None
-                                if eid is not None:
-                                    break
-                        if eid is None:
-                            rows = list(props.get("rows", []) or [])
-                            for i in range(0, max(0, len(rows) - 1), 2):
-                                label = str(rows[i] or "").strip().lower()
-                                if label in ("eid", "id", "element id"):
-                                    try:
-                                        eid = int(str(rows[i + 1]).strip())
-                                    except Exception:
-                                        eid = None
-                                    break
-                    eids.append(eid)
-        elif role == "support_punctual":
-            eids = list((self.current_model_data or {}).get("punctual_support_eids", []) or [])
-        elif role == "support_linear":
-            eids = list((self.current_model_data or {}).get("linear_support_eids", []) or [])
-        elif role == "support_planar":
-            eids = list((self.current_model_data or {}).get("planar_support_eids", []) or [])
-        elif role in ("planars", "planar", "element_planar"):
-            eids = list((self.current_model_data or {}).get("planar_eids", []) or [])
-        else:
+        eids = self._eids_for_role(role)
+        if eids is None:
             return None
         index = int(selection.get("index", -1))
-        if index < 0 or index >= len(eids):
+        eid = eids[index] if 0 <= index < len(eids) else None
+        return None if eid is None else {"index": index, "eid": eid, "role": role}
+
+    def _eids_for_role(self, role):
+        """Identifiants des elements du role, dans l'ordre des index ; None si le role n'en a pas."""
+        key = _EID_LIST_BY_ROLE.get(role)
+        if key is None:
             return None
-        eid = eids[index]
-        return {"index": index, "eid": eid, "role": role} if eid is not None else None
+        model = self.current_model_data or {}
+        eids = list(model.get(key, []) or [])
+        if not eids and role in _LINEAR_ROLES:   # modele sans liste : eid lu dans les proprietes
+            eids = [_eid_from_properties(props) for props in model.get("line_properties", []) or []]
+        return eids
+
     def _get_selected_analysis_case_entry(self):
         if self.analysis_results_combo is None:
             return None
