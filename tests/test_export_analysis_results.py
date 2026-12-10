@@ -216,3 +216,55 @@ def test_selected_item_without_index_is_ignored(export):
     export.host._current_multi_selection.append({"role": "lines"})
     export.host.export_analysis_results_csv()
     assert list(_sheets(export.tmp / "Mon_projet_resultats.xlsx")) == ["Poutre_1", "Poutre_2"]
+
+
+# --- nom et identifiant des elements exportes
+MODEL = {"line_eids": [21, None, 23, 24, 25],
+         "line_properties": [{"base_type_label": " Poutre ", "type_label": "Type", "user_id": " U1 "},
+                             {}, {"type_label": "Poteau", "user_id": 0}, "pas un dict"]}
+KEYS = ("eid", "index", "name", "user_id")
+
+
+def _model_host(model=MODEL, selected=None):
+    host = _Host()
+    host.current_model_data = model
+    host._get_current_selected_support_info = lambda: selected
+    return host
+
+
+def _values(info):
+    return None if info is None else tuple(info[k] for k in KEYS)
+
+
+@pytest.mark.parametrize("index, expected", [
+    (0, (21, 0, "Poutre", "U1")),
+    (2, (23, 2, "Poteau", "23")),                          # sans libelle de base ; identifiant vide -> eid
+    (3, (24, 3, tr_ui("prop_linear_element"), "24")),      # proprietes illisibles
+    (4, (25, 4, tr_ui("prop_linear_element"), "25")),      # pas de proprietes pour cet index
+    (1, None), (-1, None), (5, None),
+])
+def test_export_info_for_index(index, expected):
+    assert _values(_model_host()._linear_export_info_for_index(index)) == expected
+
+
+@pytest.mark.parametrize("model", [None, {}])
+def test_export_info_without_model_data(model):
+    assert _model_host(model)._linear_export_info_for_index(0) is None
+    host = _model_host(model, {"role": "lines", "index": 0, "eid": 8})
+    assert _values(host._get_selected_linear_element_export_info()) == (8, 0, tr_ui("prop_linear_element"), "8")
+
+
+@pytest.mark.parametrize("role", ["lines", "line", "linear", " element_linear "])
+def test_selected_export_info_for_every_linear_role(role):
+    host = _model_host(selected={"role": role, "index": 0, "eid": "99"})
+    assert _values(host._get_selected_linear_element_export_info()) == (99, 0, "Poutre", "U1")
+
+
+@pytest.mark.parametrize("selected", [None, {}, {"role": "planars", "index": 0, "eid": 1}, {"index": 0, "eid": 1}])
+def test_selected_export_info_needs_a_linear_selection(selected):
+    assert _model_host(selected=selected)._get_selected_linear_element_export_info() is None
+
+
+def test_selected_export_info_without_index():
+    host = _model_host(selected={"role": "lines", "eid": 8})
+    assert _values(host._get_selected_linear_element_export_info()) == (8, -1, tr_ui("prop_linear_element"), "8")
