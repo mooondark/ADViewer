@@ -6066,60 +6066,90 @@ class MainWindow(QMainWindow):
         params["loaded_count"] = params.get("loaded_count", 0) + 1
 
     def _on_analysis_results_loaded(self, payload, support_role: str = "", centroid_info=None):
-        role = str(support_role or (self.current_analysis_selection or {}).get("role") or "").strip()
         if isinstance(payload, dict) and payload.get("kind") == "linear_diagram":
-            series = list(payload.get("series") or [])
-            if self.viewer is not None:
-                self.viewer.clear_result_diagram()
-            if not series:
-                self.current_linear_diagram_payload = None
-                self._set_analysis_results_output_message(tr_ui("analysis_no_diagram_value"))
-                return
-            line_index = int((self.current_analysis_selection or {}).get("index", -1))
-            lines = list((self.current_model_data or {}).get("lines", []) or [])
-            if self.viewer is None or line_index < 0 or line_index >= len(lines):
-                self.current_linear_diagram_payload = None
-                self._set_analysis_results_output_message(tr_ui("analysis_diagram_element_not_found"))
-                return
-            line_properties = list((self.current_model_data or {}).get("line_properties", []) or [])
-            line_property = line_properties[line_index] if 0 <= line_index < len(line_properties) else {}
-            payload = dict(payload)
-            payload["selection"] = dict(self.current_analysis_selection or {})
-            self.current_linear_diagram_payload = payload
-            unit = str(payload.get("unit") or "").strip()
-            diagram_decimals = payload.get("decimals", 3)
-            self.viewer.set_linear_result_diagram(lines[line_index], series, str(payload.get("title") or ""), line_property, unit=unit, decimals=diagram_decimals)
-            max_abs = max(abs(float((entry or {}).get("value", 0.0))) for entry in series)
-            suffix = f" {unit}" if unit else ""
-            display_family = self.analysis_results_value_combo.currentText().strip() if self.analysis_results_value_combo is not None else _analysis_result_display_label(str(payload.get("family_label") or ""))
-            display_component = self.analysis_results_component_combo.currentText().strip() if self.analysis_results_component_combo is not None else str(payload.get("value_label") or "").strip()
-            display_title = f"{display_family} {display_component}" if display_component else display_family
-            self._set_analysis_results_output_message(
-                tr_ui("analysis_results_linear_diagram_shown", title=display_title, points=len(series), max_abs=f"{max_abs:.6g}", suffix=suffix)
-            )
+            self._show_linear_diagram(payload)
             return
-        if self.viewer is not None and role in ("lines", "line", "linear", "element_linear"):
+        role = str(support_role or (self.current_analysis_selection or {}).get("role") or "").strip()
+        self._show_result_rows(payload, role, centroid_info)
+
+    def _show_linear_diagram(self, payload: dict):
+        series = list(payload.get("series") or [])
+        if self.viewer is not None:
+            self.viewer.clear_result_diagram()
+        if not series:
+            self._reject_linear_diagram("analysis_no_diagram_value")
+            return
+        target = self._diagram_target_line()
+        if target is None:
+            self._reject_linear_diagram("analysis_diagram_element_not_found")
+            return
+        line, line_property = target
+        payload = {**payload, "selection": dict(self.current_analysis_selection or {})}
+        self.current_linear_diagram_payload = payload
+        unit = str(payload.get("unit") or "").strip()
+        self.viewer.set_linear_result_diagram(line, series, str(payload.get("title") or ""), line_property,
+                                              unit=unit, decimals=payload.get("decimals", 3))
+        self._set_analysis_results_output_message(self._linear_diagram_message(payload, series, unit))
+
+    def _linear_diagram_message(self, payload: dict, series: list, unit: str) -> str:
+        max_abs = max(abs(float((entry or {}).get("value", 0.0))) for entry in series)
+        return tr_ui(
+            "analysis_results_linear_diagram_shown", title=self._linear_diagram_title(payload), points=len(series),
+            max_abs=f"{max_abs:.6g}", suffix=f" {unit}" if unit else "")
+
+    def _reject_linear_diagram(self, message_key: str):
+        self.current_linear_diagram_payload = None
+        self._set_analysis_results_output_message(tr_ui(message_key))
+
+    def _diagram_target_line(self):
+        """(geometrie, proprietes) de la barre selectionnee ; None si elle est introuvable."""
+        index = int((self.current_analysis_selection or {}).get("index", -1))
+        model = self.current_model_data or {}
+        lines = list(model.get("lines", []) or [])
+        if self.viewer is None or not 0 <= index < len(lines):
+            return None
+        properties = list(model.get("line_properties", []) or [])
+        return lines[index], properties[index] if index < len(properties) else {}
+
+    def _linear_diagram_title(self, payload: dict) -> str:
+        if self.analysis_results_value_combo is not None:
+            family = self.analysis_results_value_combo.currentText().strip()
+        else:
+            family = _analysis_result_display_label(str(payload.get("family_label") or ""))
+        if self.analysis_results_component_combo is not None:
+            component = self.analysis_results_component_combo.currentText().strip()
+        else:
+            component = str(payload.get("value_label") or "").strip()
+        return f"{family} {component}" if component else family
+
+    def _show_result_rows(self, payload, role: str, centroid_info):
+        if self.viewer is not None and role in _LINEAR_ROLES:
             self.viewer.clear_result_diagram()
         rows = list(payload or []) if isinstance(payload, list) else []
-        if role == "support_planar":
-            if self.viewer is not None:
-                if rows and isinstance(centroid_info, dict):
-                    self.viewer.show_planar_support_result_centroid(centroid_info)
-                else:
-                    self.viewer.clear_planar_support_result_centroid()
-            if isinstance(centroid_info, dict):
-                try:
-                    rows.extend([
-                        {"kind": "section_title", "name": tr_ui("prop_cg_coordinates")},
-                        {"name": "X", "value": display_units.fmt(centroid_info.get("x"), "length")},
-                        {"name": "Y", "value": display_units.fmt(centroid_info.get("y"), "length")},
-                        {"name": "Z", "value": display_units.fmt(centroid_info.get("z"), "length")},
-                    ])
-                except Exception:
-                    pass
-        elif self.viewer is not None:
-            self.viewer.clear_planar_support_result_centroid()
+        centroid = centroid_info if role == "support_planar" and isinstance(centroid_info, dict) else None
+        self._sync_centroid_marker(centroid if rows else None)
+        if centroid is not None:
+            rows.extend(self._centroid_rows(centroid))
         self._render_analysis_results_rows("", rows)
+
+    def _sync_centroid_marker(self, centroid):
+        if self.viewer is None:
+            return
+        if centroid is None:
+            self.viewer.clear_planar_support_result_centroid()
+        else:
+            self.viewer.show_planar_support_result_centroid(centroid)
+
+    @staticmethod
+    def _centroid_rows(centroid_info: dict) -> list:
+        """Lignes du centre de gravite d'un appui surfacique ; vide s'il n'est pas lisible."""
+        try:
+            return [{"kind": "section_title", "name": tr_ui("prop_cg_coordinates")}] + [
+                {"name": axis, "value": display_units.fmt(centroid_info.get(axis.lower()), "length")}
+                for axis in "XYZ"]
+        except Exception:
+            return []
+
     def _on_analysis_results_error(self, error_text: str):
         self.current_linear_diagram_payload = None
         if self.viewer is not None:

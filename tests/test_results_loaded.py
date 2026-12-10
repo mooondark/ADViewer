@@ -180,3 +180,16 @@ def test_centroid_that_cannot_be_formatted_keeps_the_table(monkeypatch):
     monkeypatch.setattr(mw.display_units, "fmt", fail)
     host._on_analysis_results_loaded([{"name": "a"}], "support_planar", {"x": 1})
     assert _rows(host) == [{"name": "a"}]
+
+
+def test_diagram_line_without_its_own_properties():
+    host = _host(model={"lines": ["L0", "L1"], "line_properties": ["P0"]})
+    host._on_analysis_results_loaded(_diagram())
+    assert host.viewer.set_linear_result_diagram.call_args.args[3] == {}
+
+
+def test_centroid_is_ignored_for_other_supports():
+    host = _host()
+    host._on_analysis_results_loaded([{"name": "a"}], "support_punctual", {"x": 1.0})
+    assert _rows(host) == [{"name": "a"}]
+    host.viewer.show_planar_support_result_centroid.assert_not_called()
