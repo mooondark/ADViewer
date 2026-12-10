@@ -208,3 +208,11 @@ def test_failure_is_logged_as_a_write_error(export, monkeypatch, error):
     export.host.export_analysis_results_csv()
     assert export.logs[0][1] == "error"
     assert "Poutre_A_P_1.xlsx" in export.logs[0][0]
+
+
+def test_selected_item_without_index_is_ignored(export):
+    export.payloads = {1: FAMILIES, 2: FAMILIES}
+    _select(export, 1, 2)
+    export.host._current_multi_selection.append({"role": "lines"})
+    export.host.export_analysis_results_csv()
+    assert list(_sheets(export.tmp / "Mon_projet_resultats.xlsx")) == ["Poutre_1", "Poutre_2"]

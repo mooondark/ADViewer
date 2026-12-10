@@ -5592,131 +5592,140 @@ class MainWindow(QMainWindow):
         ws.append([])
 
     @staticmethod
-    def _write_linear_families_to_sheet(ws, payloads, sheet_titles) -> int:
-        written = 0
+    def _family_tables(payloads):
+        """(famille, lignes, composantes) des familles de resultats qui ont des donnees."""
         for family_key in ("deplacements", "efforts", "contraintes"):
             payload = payloads.get(family_key) if isinstance(payloads, dict) else {}
             rows = list((payload or {}).get("rows", []) or [])
             components = list((payload or {}).get("components", []) or [])
-            if not rows or not components:
-                continue
+            if rows and components:
+                yield family_key, rows, components
+
+    @staticmethod
+    def _append_family_table(ws, rows, components):
+        ws.append([
+            f"abscissa ({display_units.unit('length')})",
+            *[f"{c} ({display_units.unit(_EXPORT_COMP_KIND[c])})" if c in _EXPORT_COMP_KIND else c for c in components],
+        ])
+        for row in rows:
+            absc = display_units.conv(row.get("abscissa"), "length")
+            ws.append([absc if absc is not None else "", *[row.get(key, "") for key in components]])
+
+    def _write_linear_families_to_sheet(self, ws, payloads, sheet_titles) -> int:
+        """Toutes les familles l'une sous l'autre dans la meme feuille ; renvoie leur nombre."""
+        written = 0
+        for family_key, rows, components in self._family_tables(payloads):
             if written:
                 ws.append([])
             ws.append([sheet_titles.get(family_key, family_key)])
-            ws.append([
-                f"abscissa ({display_units.unit('length')})",
-                *[f"{c} ({display_units.unit(_EXPORT_COMP_KIND[c])})" if c in _EXPORT_COMP_KIND else c for c in components],
-            ])
-            for row in rows:
-                absc = display_units.conv(row.get("abscissa"), "length")
-                ws.append([absc if absc is not None else "", *[row.get(key, "") for key in components]])
+            self._append_family_table(ws, rows, components)
             written += 1
         return written
 
-    def export_analysis_results_csv(self):
+    def _single_linear_workbook(self, payloads, case_entry, analysis_case_id, sheet_titles):
+        """Un element : une feuille par famille ; None s'il n'y a aucune donnee."""
+        workbook = Workbook()
+        written = 0
+        for family_key, rows, components in self._family_tables(payloads):
+            ws = workbook.create_sheet(title=sheet_titles.get(family_key, family_key))
+            self._write_case_header(ws, case_entry, analysis_case_id)
+            self._append_family_table(ws, rows, components)
+            written += 1
+        if not written:
+            return None
+        workbook.remove(workbook.worksheets[0])   # feuille vide creee par defaut
+        return workbook
+
+    def _multi_linear_workbook(self, host, multi_infos, case_entry, analysis_case_id, sheet_titles):
+        """Plusieurs elements : une feuille par element ; None s'il n'y a aucune donnee."""
+        workbook = Workbook()
+        workbook.remove(workbook.active)
+        used = set()
+        total_written = 0
+        for einfo in multi_infos:
+            payloads = read_linear_element_all_families_export(host, int(einfo["eid"]), analysis_case_id)
+            ws = workbook.create_sheet(title=self._unique_sheet_name(f"{einfo['name']}_{einfo['user_id']}", used))
+            self._write_case_header(ws, case_entry, analysis_case_id)
+            if self._write_linear_families_to_sheet(ws, payloads, sheet_titles):
+                total_written += 1
+            else:
+                ws.append([tr_ui("analysis_results_export_no_data")])
+        return workbook if total_written else None
+
+    def _linear_export_request(self):
+        """(element courant, cas de charge, chemin du .fto) ; None si l'export est impossible."""
         info = self._get_selected_linear_element_export_info()
         case_entry = self._get_selected_analysis_case_entry()
-        if not info or not case_entry or not isinstance(self.project_session, ProjectSessionManager) or not self.project_session.can_read_results():
-            self._set_analysis_results_output_message(tr_ui("analysis_results_export_not_available"))
-            return
+        session = self.project_session
+        if not (info and case_entry and isinstance(session, ProjectSessionManager) and session.can_read_results()):
+            return None
         fto_path = normalize_windows_path(self.fto_edit.text().strip()) if self.fto_edit is not None else ""
-        base_dir = os.path.dirname(fto_path) if fto_path else ""
-        if not base_dir:
-            self._set_analysis_results_output_message(tr_ui("analysis_results_export_not_available"))
-            return
+        if not os.path.dirname(fto_path):
+            return None
+        return info, case_entry, fto_path
 
-        LINEAR_ROLES = {"lines", "line", "linear", "element_linear"}
+    def _multi_linear_export_infos(self) -> list:
+        """Elements d'une selection multiple entierement filaire, sinon liste vide."""
         multi = list(self._current_multi_selection or [])
-        multi_infos = []
-        if len(multi) > 1 and all(str(it.get("role") or "") in LINEAR_ROLES for it in multi):
-            for it in multi:
-                einfo = self._linear_export_info_for_index(int(it.get("index", -1)))
-                if einfo:
-                    multi_infos.append(einfo)
+        linear_roles = {"lines", "line", "linear", "element_linear"}
+        if len(multi) < 2 or not all(str(it.get("role") or "") in linear_roles for it in multi):
+            return []
+        infos = (self._linear_export_info_for_index(int(it.get("index", -1))) for it in multi)
+        return [info for info in infos if info]
 
+    def _linear_export_path(self, fto_path: str, info: dict, multi_infos: list) -> str:
         if len(multi_infos) > 1:
             stem = self._sanitize_export_stem(os.path.splitext(os.path.basename(fto_path))[0]) or "resultats"
             file_name = f"{stem}_resultats.xlsx"
         else:
             file_name = f"{self._sanitize_export_stem(info.get('name'))}_{self._sanitize_export_stem(info.get('user_id'))}.xlsx"
-        xlsx_path = os.path.join(base_dir, file_name)
-        if os.path.exists(xlsx_path):
-            answer = QMessageBox.question(
-                self,
-                tr_ui("analysis_results_export_confirm_title"),
-                tr_ui("analysis_results_export_confirm_overwrite"),
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if answer != QMessageBox.Yes:
-                return
+        return os.path.join(os.path.dirname(fto_path), file_name)
+
+    def _confirm_overwrite(self, path: str) -> bool:
+        if not os.path.exists(path):
+            return True
+        return QMessageBox.question(
+            self,
+            tr_ui("analysis_results_export_confirm_title"),
+            tr_ui("analysis_results_export_confirm_overwrite"),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        ) == QMessageBox.Yes
+
+    def _save_linear_results(self, xlsx_path, info, multi_infos, case_entry):
         sheet_titles = {
             "deplacements": tr_ui("analysis_results_export_sheet_displacements"),
             "efforts": tr_ui("analysis_results_export_sheet_forces"),
             "contraintes": tr_ui("analysis_results_export_sheet_stresses"),
         }
         host = self.project_session.host.rstrip("/")
+        analysis_case_id = int(case_entry.get("eid", case_entry.get("id", 0)) or 0)
+        if len(multi_infos) > 1:
+            eid = multi_infos[0]["eid"]
+            workbook = self._multi_linear_workbook(host, multi_infos, case_entry, analysis_case_id, sheet_titles)
+        else:
+            eid = info.get("eid")
+            payloads = read_linear_element_all_families_export(host, int(eid), analysis_case_id)
+            workbook = self._single_linear_workbook(payloads, case_entry, analysis_case_id, sheet_titles)
+        if workbook is None:
+            self._set_analysis_results_output_message(tr_ui("analysis_results_export_no_data"))
+            self.log(tr_log("results_export_no_data", eid=eid), "warn")
+            return
+        workbook.save(xlsx_path)
+        self.log(tr_ui("analysis_results_export_workbook_success", path=xlsx_path), "ok")
+
+    def export_analysis_results_csv(self):
+        request = self._linear_export_request()
+        if request is None:
+            self._set_analysis_results_output_message(tr_ui("analysis_results_export_not_available"))
+            return
+        info, case_entry, fto_path = request
+        multi_infos = self._multi_linear_export_infos()
+        xlsx_path = self._linear_export_path(fto_path, info, multi_infos)
+        if not self._confirm_overwrite(xlsx_path):
+            return
         try:
-            analysis_case_id = int((case_entry or {}).get("eid", (case_entry or {}).get("id", 0)) or 0)
-
-            if len(multi_infos) > 1:
-                workbook = Workbook()
-                workbook.remove(workbook.active)
-                used = set()
-                total_written = 0
-                for einfo in multi_infos:
-                    payloads = read_linear_element_all_families_export(host, int(einfo["eid"]), analysis_case_id)
-                    ws = workbook.create_sheet(
-                        title=self._unique_sheet_name(f"{einfo['name']}_{einfo['user_id']}", used)
-                    )
-                    self._write_case_header(ws, case_entry, analysis_case_id)
-                    if self._write_linear_families_to_sheet(ws, payloads, sheet_titles) == 0:
-                        ws.append([tr_ui("analysis_results_export_no_data")])
-                    else:
-                        total_written += 1
-                if total_written == 0:
-                    self._set_analysis_results_output_message(tr_ui("analysis_results_export_no_data"))
-                    self.log(tr_log("results_export_no_data", eid=multi_infos[0]["eid"]), "warn")
-                    return
-                workbook.save(xlsx_path)
-                self.log(tr_ui("analysis_results_export_workbook_success", path=xlsx_path), "ok")
-                return
-
-            payloads = read_linear_element_all_families_export(host, int(info.get("eid")), analysis_case_id)
-            workbook = Workbook()
-            first_sheet = True
-            written = 0
-            for family_key in ("deplacements", "efforts", "contraintes"):
-                payload = payloads.get(family_key) if isinstance(payloads, dict) else {}
-                rows = list((payload or {}).get("rows", []) or [])
-                components = list((payload or {}).get("components", []) or [])
-                if not rows or not components:
-                    continue
-                if first_sheet:
-                    ws = workbook.active
-                    ws.title = sheet_titles.get(family_key, family_key)
-                    first_sheet = False
-                else:
-                    ws = workbook.create_sheet(title=sheet_titles.get(family_key, family_key))
-                self._write_case_header(ws, case_entry, analysis_case_id)
-                ws.append([
-                    f"abscissa ({display_units.unit('length')})",
-                    *[f"{c} ({display_units.unit(_EXPORT_COMP_KIND[c])})" if c in _EXPORT_COMP_KIND else c for c in components],
-                ])
-                for row in rows:
-                    absc = display_units.conv(row.get("abscissa"), "length")
-                    ws.append([absc if absc is not None else "", *[row.get(key, "") for key in components]])
-                written += 1
-            if written == 0:
-                self._set_analysis_results_output_message(tr_ui("analysis_results_export_no_data"))
-                self.log(tr_log("results_export_no_data", eid=info.get("eid")), "warn")
-                return
-            workbook.save(xlsx_path)
-            self.log(tr_ui("analysis_results_export_workbook_success", path=xlsx_path), "ok")
-        except OSError:
-            self.log(tr_log("results_export_write_error", path=xlsx_path), "error")
-        except PermissionError:
-            self.log(tr_log("results_export_write_error", path=xlsx_path), "error")
+            self._save_linear_results(xlsx_path, info, multi_infos, case_entry)
         except Exception:
             self.log(tr_log("results_export_write_error", path=xlsx_path), "error")
 
