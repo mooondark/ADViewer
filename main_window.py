@@ -1553,6 +1553,20 @@ class SystemsTree(QTreeWidget):
         painter.restore()
 
 
+def _set_checked_silently(btn, checked):
+    """Coche le bouton sans emettre toggled : le viewer est deja dans cet etat."""
+    if btn is not None and btn.isChecked() != bool(checked):
+        btn.blockSignals(True)
+        btn.setChecked(bool(checked))
+        btn.blockSignals(False)
+
+
+def _refresh_measure_units(viewer):
+    """La cote affichee dans la scene suit les unites choisies."""
+    if viewer is not None and viewer._measure.mode:
+        viewer._measure.refresh()
+
+
 class MainWindow(QMainWindow):
     def __init__(self, app=None):
         super().__init__()
@@ -6554,11 +6568,7 @@ class MainWindow(QMainWindow):
             self.log(tr_ui("selection_summary_none"), "info")
 
     def _sync_window_select_button(self, active: bool):
-        btn = self.window_select_btn
-        if btn is not None and btn.isChecked() != bool(active):
-            btn.blockSignals(True)
-            btn.setChecked(bool(active))
-            btn.blockSignals(False)
+        _set_checked_silently(self.window_select_btn, active)
 
     def on_measure_toggled(self, mode: str, checked: bool):
         if self.viewer is not None:
@@ -6566,26 +6576,15 @@ class MainWindow(QMainWindow):
 
     def _sync_measure_buttons(self, mode: str):
         for btn, m in ((self.measure_distance_btn, "distance"), (self.measure_angle_btn, "angle")):
-            if btn is not None and btn.isChecked() != (mode == m):
-                btn.blockSignals(True)
-                btn.setChecked(mode == m)
-                btn.blockSignals(False)
+            _set_checked_silently(btn, mode == m)
         if getattr(self, "ribbon", None) is not None:
             self.ribbon.bridge.refresh()  # blockSignals : le ruban ne sait pas que l'etat a change
 
     def _sync_zoom_window_button(self, active: bool):
-        btn = self.zoom_window_btn
-        if btn is not None and btn.isChecked() != bool(active):
-            btn.blockSignals(True)
-            btn.setChecked(bool(active))
-            btn.blockSignals(False)
+        _set_checked_silently(self.zoom_window_btn, active)
 
     def _sync_flight_button(self, active: bool):
-        btn = self.flight_btn
-        if btn is not None and btn.isChecked() != bool(active):
-            btn.blockSignals(True)
-            btn.setChecked(bool(active))
-            btn.blockSignals(False)
+        _set_checked_silently(self.flight_btn, active)
 
     def _on_flight_mode_shortcut_guard(self, active: bool):
         # Empeche les raccourcis de QAction (Ctrl+Q, Alt+S/W, ...) de se
@@ -6939,8 +6938,7 @@ class MainWindow(QMainWindow):
         self._refresh_after_units_change()
 
     def _refresh_after_units_change(self):
-        if self.viewer is not None and self.viewer._measure.mode:
-            self.viewer._measure.refresh()
+        _refresh_measure_units(self.viewer)
         md = self.current_model_data
         if not isinstance(md, dict):
             return

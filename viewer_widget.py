@@ -2613,19 +2613,25 @@ class VTKViewerWidget(QFrame):
             return
         x, y = self.interactor.GetEventPosition()
         if self._measure.mode and self._measure_press:
-            px, py = self._measure_press
-            self._measure_press = None
-            if abs(x - px) <= 3 and abs(y - py) <= 3:
-                self._measure.on_click(x, y)
-            return
-        press_pos = self._left_press_pos
-        self._left_press_pos = None
+            self._release_measure(x, y)
+        else:
+            self._release_selection(x, y)
+
+    @staticmethod
+    def _is_stationary(press_pos, x, y) -> bool:
+        """Clic (et non glisser) : le pointeur a bouge d'au plus 3 px depuis l'appui."""
+        return abs(x - press_pos[0]) <= 3 and abs(y - press_pos[1]) <= 3
+
+    def _release_measure(self, x: int, y: int):
+        press_pos, self._measure_press = self._measure_press, None
+        if self._is_stationary(press_pos, x, y):
+            self._measure.on_click(x, y)
+
+    def _release_selection(self, x: int, y: int):
+        press_pos, self._left_press_pos = self._left_press_pos, None
         if press_pos is None:
             return
-        # Vérifier que c'est un clic stationnaire (pas un glisser)
-        dx = abs(x - press_pos[0])
-        dy = abs(y - press_pos[1])
-        if dx <= 3 and dy <= 3 and not self._left_press_ctrl:
+        if self._is_stationary(press_pos, x, y) and not self._left_press_ctrl:
             # Clic dans zone vide sans Ctrl et sans mouvement → déselectionner
             candidates = self._pick_selection_candidates(x, y)
             if not candidates:
@@ -3213,34 +3219,38 @@ class VTKViewerWidget(QFrame):
             return
 
         if self._flight.active:
-            actor.SetInput(_cfg.tr_ui("flight_mode_overlay"))
-            if not actor.GetVisibility():
-                actor.SetVisibility(True)
-            if render and self.render_window is not None:
-                self.render_window.Render()
+            self._show_view_overlay(actor, _cfg.tr_ui("flight_mode_overlay"), render)
             return
 
         if not self._has_model:
-            if actor.GetVisibility():
-                actor.SetVisibility(False)
-                if render and self.render_window is not None:
-                    self.render_window.Render()
+            self._hide_view_overlay(actor, render)
             return
 
         if display_x is not None and display_y is not None and self.renderer is not None:
-            picker = vtk.vtkWorldPointPicker()
-            picker.Pick(float(display_x), float(display_y), 0.0, self.renderer)
-            wx, wy, wz = picker.GetPickPosition()
-            _n = du.decimals("length")
-            _u = du.unit("length")
-            self._overlay_mouse_world_txt = (
-                f"X : {du.conv(wx, 'length'):.{_n}f}   "
-                f"Y : {du.conv(wy, 'length'):.{_n}f}   "
-                f"Z : {du.conv(wz, 'length'):.{_n}f} {_u}"
-            )
+            self._overlay_mouse_world_txt = self._mouse_world_text(display_x, display_y)
 
-        actor.SetInput("\n".join([self._current_view_label(), self._overlay_mouse_world_txt,
-                                  *self._measure.overlay_lines()]))
+        self._show_view_overlay(actor, "\n".join([self._current_view_label(), self._overlay_mouse_world_txt,
+                                                  *self._measure.overlay_lines()]), render)
+
+    def _mouse_world_text(self, display_x, display_y) -> str:
+        picker = vtk.vtkWorldPointPicker()
+        picker.Pick(float(display_x), float(display_y), 0.0, self.renderer)
+        wx, wy, wz = picker.GetPickPosition()
+        n = du.decimals("length")
+        return (
+            f"X : {du.conv(wx, 'length'):.{n}f}   "
+            f"Y : {du.conv(wy, 'length'):.{n}f}   "
+            f"Z : {du.conv(wz, 'length'):.{n}f} {du.unit('length')}"
+        )
+
+    def _hide_view_overlay(self, actor, render: bool):
+        if actor.GetVisibility():
+            actor.SetVisibility(False)
+            if render and self.render_window is not None:
+                self.render_window.Render()
+
+    def _show_view_overlay(self, actor, text: str, render: bool):
+        actor.SetInput(text)
         if not actor.GetVisibility():
             actor.SetVisibility(True)
         if render and self.render_window is not None:

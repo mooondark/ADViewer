@@ -241,6 +241,14 @@ class MeasureController:
             pd.SetLines(cells)
         pd.Modified()
 
+    def _place_text(self, text):
+        value, _ = self._measures()
+        p = self.points
+        at = np.mean([p[0], p[1]], axis=0) if self.mode == "distance" else p[1]
+        text.SetInput(value)
+        self._text_anchor.SetValue(*at)
+        text.GetPositionCoordinate().SetValue(0, _TEXT_OFFSET[self.mode])
+
     def refresh(self):
         viewer = self.viewer
         if self._actors is not None:
@@ -253,12 +261,7 @@ class MeasureController:
             complete = self.mode is not None and len(self.points) == _POINTS_NEEDED[self.mode]
             self._fill_line(self._line_pd, self.points)
             if complete:
-                value, _ = self._measures()
-                p = self.points
-                at = np.mean([p[0], p[1]], axis=0) if self.mode == "distance" else p[1]
-                text.SetInput(value)
-                self._text_anchor.SetValue(*at)
-                text.GetPositionCoordinate().SetValue(0, _TEXT_OFFSET[self.mode])
+                self._place_text(text)
             on = self.mode is not None
             self._wanted = [on and len(self.points) >= 2, on and bool(self.points),
                             on and self.hover is not None, complete]
