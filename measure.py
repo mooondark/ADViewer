@@ -111,8 +111,7 @@ class MeasureController:
         if self._cache is None:
             import html_export  # import circulaire avec viewer_widget
             scene = html_export.collect_scene(self.viewer)
-            present = {i for i in html_export.present_items(scene) if i[0] not in html_export._LOAD_ROLES}
-            self._cache = html_export.collect_nodes(self.viewer, present)["points"]
+            self._cache = html_export.collect_nodes(self.viewer, html_export.present_items(scene))["points"]
         return self._cache
 
     def _project(self, points):

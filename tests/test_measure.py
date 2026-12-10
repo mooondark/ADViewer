@@ -259,3 +259,97 @@ def test_text_has_an_opaque_background_in_the_view_color():
     props = list(w.renderer.GetViewProps())
     line, placed, hover, text = c._actors
     assert props.index(line) < props.index(text) < props.index(placed) < props.index(hover)
+
+
+# --- frontieres des calculs
+def test_project_all_pixels_and_depth_with_w_not_one():
+    matrix = np.eye(4)
+    matrix[3, 3] = 2.0
+    out = project_all([(1.0, 0.5, 0.5)], matrix, 200, 100)
+    assert out[0] == pytest.approx((150.0, 37.5, 0.25))
+
+
+def test_project_all_w_zero_and_degenerate_view():
+    matrix = np.eye(4)
+    matrix[3, 3] = 0.0
+    assert np.isnan(project_all([(1.0, 1.0, 1.0)], matrix, 200, 100)).all()
+    assert np.isfinite(project_all([(0.0, 0.0, 0.0)], np.eye(4), 1, 1)).all()
+    for size in ((0, 100), (200, 0)):
+        assert np.isnan(project_all([(0.0, 0.0, 0.0)], np.eye(4), *size)).all()
+
+
+def _screen_of(*dist_depth):
+    return np.array([[d, 0.0, depth] for d, depth in dist_depth])
+
+
+def test_nearest_node_radius_is_inclusive():
+    assert nearest_node(_screen_of((5, 0.5)), 0, 0, 5) == 0
+
+
+@pytest.mark.parametrize("second, expected", [
+    ((9, 0.9), 0),    # exactement 1 px plus pres mais plus loin de la camera : pas remplace
+    ((11, 0.1), 1),   # exactement 1 px plus loin mais plus proche de la camera : remplace
+    ((10, 0.5), 0),   # meme profondeur : le premier reste
+    ((10.5, 0.9), 0),  # plus loin et plus profond : pas remplace
+])
+def test_nearest_node_one_pixel_rule_boundaries(second, expected):
+    assert nearest_node(_screen_of((10, 0.5), second), 0, 0, 20) == expected
+
+
+# --- etats limites du controleur
+def test_no_tool_means_no_actor_and_no_snap():
+    w, c = _ctl(None, [(0, 0, 0)])
+    assert c._actors is None
+    c.on_mouse_move(*_screen(w, 0, 0)[:2])
+    assert c.hover is None
+
+
+def test_node_nearest_to_the_camera_wins_when_superimposed():
+    w, c = _ctl("distance", [(0, 0, -3), (0, 0, 3)])   # camera en +z
+    _click(w, c, (0, 0))
+    assert c.points == [(0.0, 0.0, 3.0)]
+
+
+def test_visibility_follows_what_there_is_to_show():
+    w, c = _ctl("distance", [(0, 0, 0), (4, 0, 0)])
+    line, placed, hover, text = c._actors
+    shown = lambda: [bool(a.GetVisibility()) for a in c._actors]
+    assert shown() == [False, False, False, False]
+    assert not any(a.GetPickable() for a in c._actors)
+    assert text.GetTextProperty().GetFrame()
+    _click(w, c, (0, 0))
+    assert shown() == [False, True, False, False]
+    _click(w, c, (4, 0))
+    assert shown() == [True, True, False, True]
+    assert c._line_pd.GetNumberOfLines() == 1
+    # la ligne reste en repere monde (elle suit la camera), les cercles sont en pixels
+    assert line.GetMapper().GetTransformCoordinate() is not None
+    assert placed.GetMapper().GetTransformCoordinate() is None
+    assert hover.GetMapper().GetTransformCoordinate() is None
+
+
+def _cells(cell_array):
+    ids, out = vtk.vtkIdList(), []
+    cell_array.InitTraversal()
+    while cell_array.GetNextCell(ids):
+        out.append([ids.GetId(i) for i in range(ids.GetNumberOfIds())])
+    return out
+
+
+@pytest.mark.parametrize("filled", [True, False])
+def test_each_circle_uses_its_own_evenly_spaced_points(filled):
+    pd = vtk.vtkPolyData()
+    MeasureController._fill_circles(pd, [(0, 0), (100, 0)], 10, filled)
+    cells = _cells(pd.GetPolys() if filled else pd.GetLines())
+    assert len(cells) == 48
+    chord = 2 * 10 * math.sin(math.pi / 24)
+    for k, cell in enumerate(cells):
+        center = (0, 0) if k < 24 else (100, 0)
+        pts = [pd.GetPoint(i)[:2] for i in cell]
+        if filled:
+            assert pts[0] == pytest.approx(center)
+        a, b = pts[-2:]
+        assert math.dist(a, center) == pytest.approx(10) and math.dist(b, center) == pytest.approx(10)
+        assert math.dist(a, b) == pytest.approx(chord)
+    assert len({tuple(round(v, 6) for v in pd.GetPoint(i)[:2]) for i in range(pd.GetNumberOfPoints())}) == (
+        50 if filled else 48)
