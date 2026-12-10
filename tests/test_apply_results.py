@@ -175,3 +175,17 @@ def test_other_selections_load_the_current_element_only(worker, args):
     host.apply_analysis_results()
     worker.assert_called_once()
     host.out.next_worker.assert_not_called()
+
+
+def test_selected_line_without_index_is_not_queued(worker):
+    host = _host(multi=_items(0) + [{"role": "lines"}])
+    host.current_model_data = {"line_eids": [10, 11]}
+    host.apply_analysis_results()
+    assert [t["eid"] for t in host._multi_linear_pending] == [10]
+
+
+def test_planar_support_selection_without_index(worker):
+    host = _host(role="support_planar", value="")
+    host.current_analysis_selection = {"role": "support_planar"}
+    host.apply_analysis_results()
+    host.viewer.get_planar_support_centroid_info.assert_called_once_with(-1)

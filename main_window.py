@@ -1540,6 +1540,19 @@ def _eid_from_properties(props):
     return None
 
 
+def _combo_text(combo) -> str:
+    return combo.currentText().strip() if combo is not None else ""
+
+
+def _analysis_request_error(role: str, family_key, value_key):
+    """Cle du message si le type de resultat demande est incomplet."""
+    if not family_key:
+        return "analysis_results_invalid_type"
+    if role in _LINEAR_ROLES and not value_key:
+        return "analysis_results_invalid_linear_value"
+    return None
+
+
 def _load_panel(role):
     return role + "s", lambda window, item: window._render_load_properties(role, item), f"prop_no_{role}"
 
@@ -5696,10 +5709,8 @@ class MainWindow(QMainWindow):
 
     def _multi_linear_export_infos(self) -> list:
         """Elements d'une selection multiple entierement filaire, sinon liste vide."""
-        multi = list(self._current_multi_selection or [])
-        if len(multi) < 2 or not all(str(it.get("role") or "") in _LINEAR_ROLES for it in multi):
-            return []
-        infos = (self._linear_export_info_for_index(int(it.get("index", -1))) for it in multi)
+        infos = (self._linear_export_info_for_index(int(it.get("index", -1)))
+                 for it in self._multi_linear_selection())
         return [info for info in infos if info]
 
     def _linear_export_path(self, fto_path: str, info: dict, multi_infos: list) -> str:
@@ -5924,99 +5935,108 @@ class MainWindow(QMainWindow):
 
     def apply_analysis_results(self):
         self.current_linear_diagram_payload = None
-        selected_info = self._get_current_selected_support_info()
-        current_selection = dict(self.current_analysis_selection or {})
-        case_entry = self._get_selected_analysis_case_entry()
-        family_key = self._get_selected_analysis_result_family_key()
-        family_label = self.analysis_results_value_combo.currentText().strip() if self.analysis_results_value_combo is not None else ""
-        value_key = self._get_selected_analysis_result_component_key()
-        value_label = self.analysis_results_component_combo.currentText().strip() if self.analysis_results_component_combo is not None else ""
-        if not selected_info or not case_entry:
-            self._set_analysis_results_output_message(tr_ui("analysis_results_select_supported_element_and_case"))
+        request = self._analysis_request()
+        if request is None:
             return
-        role = str(selected_info.get("role") or "").strip()
-        if not family_key:
-            self._set_analysis_results_output_message(tr_ui("analysis_results_invalid_type"))
-            return
-        if role in ("lines", "line", "linear", "element_linear") and not value_key:
-            self._set_analysis_results_output_message(tr_ui("analysis_results_invalid_linear_value"))
-            return
-
         if self.viewer is not None:
             self.viewer.clear_result_diagram()
             self.viewer.clear_planar_support_result_centroid()
+        self._remember_analysis_labels(request)
 
-        analysis_case_id = int((case_entry or {}).get("eid", (case_entry or {}).get("id", 0)) or 0)
-        self.current_analysis_result_family_key = family_key
-        self.current_analysis_result_type_label = family_label or _analysis_result_display_label(family_key)
-        self.current_analysis_result_value_label = self.current_analysis_result_type_label
-        self.current_analysis_result_component_label = value_key or value_label
+        targets = self._multi_linear_targets(request["role"])
+        if targets is None:
+            self._load_single_analysis_result(request)
+        else:
+            self._load_multi_linear_results(request, targets)
 
-        # --- Sélection multiple de filaires : charger chaque élément ---
-        LINEAR_ROLES = {"lines", "line", "linear", "element_linear"}
-        multi = list(self._current_multi_selection or [])
-        is_multi_linear = (
-            len(multi) > 1
-            and all(str(it.get("role") or "") in LINEAR_ROLES for it in multi)
-            and role in LINEAR_ROLES
-        )
+    def _analysis_request(self):
+        """Ce qui est demande (element, cas, type de resultat) ; None, message affiche, si c'est incomplet."""
+        selected_info = self._get_current_selected_support_info()
+        case_entry = self._get_selected_analysis_case_entry()
+        family_key = self._get_selected_analysis_result_family_key()
+        value_key = self._get_selected_analysis_result_component_key()
+        if not selected_info or not case_entry:
+            self._set_analysis_results_output_message(tr_ui("analysis_results_select_supported_element_and_case"))
+            return None
+        role = str(selected_info.get("role") or "").strip()
+        error = _analysis_request_error(role, family_key, value_key)
+        if error:
+            self._set_analysis_results_output_message(tr_ui(error))
+            return None
+        return {
+            "eid": selected_info.get("eid"), "role": role,
+            "case_id": int(case_entry.get("eid", case_entry.get("id", 0)) or 0),
+            "family_key": family_key, "family_label": _combo_text(self.analysis_results_value_combo),
+            "value_key": value_key, "value_label": _combo_text(self.analysis_results_component_combo),
+        }
 
-        if is_multi_linear:
-            # Récupérer tous les EIDs et positions des filaires sélectionnés
-            all_line_eids = list((self.current_model_data or {}).get("line_eids", []) or [])
-            all_lines = list((self.current_model_data or {}).get("lines", []) or [])
-            all_line_props = list((self.current_model_data or {}).get("line_properties", []) or [])
-            targets = []
-            for it in multi:
-                idx = int(it.get("index", -1))
-                if 0 <= idx < len(all_line_eids) and all_line_eids[idx] is not None:
-                    targets.append({
-                        "index": idx,
-                        "eid": int(all_line_eids[idx]),
-                        "role": it.get("role"),
-                    })
-            if not targets:
-                self._set_analysis_results_output_message(tr_ui("analysis_results_select_supported_element_and_case"))
-                return
-            self.analysis_results_apply_btn.setEnabled(False)
-            self._set_analysis_results_output_message(tr_ui("analysis_results_loading"))
-            self._multi_linear_pending = list(targets)
-            self._multi_linear_params = {
-                "case_id": analysis_case_id,
-                "family_key": family_key,
-                "value_key": value_key,
-                "all_lines": all_lines,
-                "all_line_props": all_line_props,
-                "family_label": family_label,
-                "value_label": value_label,
-                "loaded_count": 0,
-                "total": len(targets),
-            }
-            self._start_next_multi_linear_worker()
-            return
+    def _remember_analysis_labels(self, request: dict):
+        type_label = request["family_label"] or _analysis_result_display_label(request["family_key"])
+        self.current_analysis_result_family_key = request["family_key"]
+        self.current_analysis_result_type_label = type_label
+        self.current_analysis_result_value_label = type_label
+        self.current_analysis_result_component_label = request["value_key"] or request["value_label"]
 
-        # --- Sélection unique ---
-        centroid_info = None
-        if self.viewer is not None and role == "support_planar":
-            try:
-                centroid_info = self.viewer.get_planar_support_centroid_info(int(current_selection.get("index", -1)))
-            except Exception:
-                centroid_info = None
-
+    def _begin_results_loading(self):
         self.analysis_results_apply_btn.setEnabled(False)
         self._set_analysis_results_output_message(tr_ui("analysis_results_loading"))
-        self.analysis_results_worker = LoadAnalysisResultsWorker(
-            self.project_session,
-            int(selected_info.get("eid")),
-            analysis_case_id,
-            family_key,
-            role,
-            value_key,
-        )
-        self.analysis_results_worker.success.connect(lambda payload, role=role, centroid=centroid_info: self._on_analysis_results_loaded(payload, role, centroid))
-        self.analysis_results_worker.error.connect(self._on_analysis_results_error)
-        self.analysis_results_worker.finished.connect(self._on_analysis_results_worker_finished)
-        self.analysis_results_worker.start()
+
+    def _multi_linear_selection(self) -> list:
+        """La selection multiple si elle ne contient que des barres, sinon liste vide."""
+        multi = list(self._current_multi_selection or [])
+        if len(multi) < 2 or not all(str(it.get("role") or "") in _LINEAR_ROLES for it in multi):
+            return []
+        return multi
+
+    def _multi_linear_targets(self, role: str):
+        """Barres a charger une par une ; None si la demande ne porte que sur un element."""
+        multi = self._multi_linear_selection()
+        if not multi or role not in _LINEAR_ROLES:
+            return None
+        eids = list((self.current_model_data or {}).get("line_eids", []) or [])
+        targets = []
+        for it in multi:
+            index = int(it.get("index", -1))
+            if 0 <= index < len(eids) and eids[index] is not None:
+                targets.append({"index": index, "eid": int(eids[index]), "role": it.get("role")})
+        return targets
+
+    def _load_multi_linear_results(self, request: dict, targets: list):
+        if not targets:
+            self._set_analysis_results_output_message(tr_ui("analysis_results_select_supported_element_and_case"))
+            return
+        self._begin_results_loading()
+        model = self.current_model_data or {}
+        self._multi_linear_pending = list(targets)
+        self._multi_linear_params = {
+            **{key: request[key] for key in ("case_id", "family_key", "value_key", "family_label", "value_label")},
+            "all_lines": list(model.get("lines", []) or []),
+            "all_line_props": list(model.get("line_properties", []) or []),
+            "loaded_count": 0,
+            "total": len(targets),
+        }
+        self._start_next_multi_linear_worker()
+
+    def _planar_support_centroid(self, role: str):
+        if self.viewer is None or role != "support_planar":
+            return None
+        try:
+            return self.viewer.get_planar_support_centroid_info(
+                int((self.current_analysis_selection or {}).get("index", -1)))
+        except Exception:
+            return None
+
+    def _load_single_analysis_result(self, request: dict):
+        role = request["role"]
+        centroid_info = self._planar_support_centroid(role)
+        self._begin_results_loading()
+        worker = LoadAnalysisResultsWorker(self.project_session, int(request["eid"]), request["case_id"],
+                                           request["family_key"], role, request["value_key"])
+        self.analysis_results_worker = worker
+        worker.success.connect(lambda payload: self._on_analysis_results_loaded(payload, role, centroid_info))
+        worker.error.connect(self._on_analysis_results_error)
+        worker.finished.connect(self._on_analysis_results_worker_finished)
+        worker.start()
 
     def _start_next_multi_linear_worker(self):
         """Lance le worker pour le prochain filaire de la file multi-sélection."""
