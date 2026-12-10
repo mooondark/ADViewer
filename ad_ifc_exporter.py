@@ -710,47 +710,48 @@ class IfcWriter:
         return str(self.model)
 
 
+def _section_x_axis(beam_dir):
+    """Axe horizontal de la section ; barre verticale : calcule a partir de l'axe X."""
+    up_ref = [1.0, 0.0, 0.0] if abs(vec_dot(beam_dir, [0.0, 0.0, 1.0])) > 0.999 else [0.0, 0.0, 1.0]
+    return vec_norm(vec_cross(up_ref, beam_dir))
+
+
+def _combined_section(el: dict, sec: dict, angle: float):
+    """(code, les deux profils excentres et orientes) d'une section combinee ; None sinon."""
+    defn = parse_combined_section(sec or {})
+    combo = combined_member_polygons(defn) if defn else None
+    if not combo or len(combo.get('polygons') or []) != 2:
+        return None
+    polys, _, _, _ = translate_section_excentration_polys(combo['polygons'], el)
+    return combo.get('code'), [rotate_poly2(poly, angle) for poly in polys]
+
+
+def _combined_end_polygons(el: dict, start_section, sec_end, beam_type: str, angle: float):
+    """Profils d'arrivee : ceux de la section de fin si la barre varie vers une section de meme type."""
+    code, polygons = start_section
+    if str(beam_type).lower() != 'variablebeam' or not sec_end:
+        return polygons
+    end_section = _combined_section(el, sec_end, angle)
+    if end_section and end_section[0] == code:
+        return end_section[1]
+    return polygons
+
+
 def combined_body_shape(w: IfcWriter, el: dict, start, end, sec: dict, beam_type: str, sec_name: str, sec_end: dict | None = None, sec_end_name: str | None = None):
-    defn0 = parse_combined_section(sec or {})
-    if not defn0:
+    angle = section_orientation_angle_rad(el)
+    start_section = _combined_section(el, sec, angle)
+    if start_section is None:
         return None, None, False
-    combo0 = combined_member_polygons(defn0)
-    if not combo0 or len(combo0.get('polygons') or []) != 2:
-        return None, None, False
-    combo0 = dict(combo0)
-    ang = section_orientation_angle_rad(el)
-    combo0_polys, _, _, _ = translate_section_excentration_polys(combo0.get('polygons') or [], el)
-    combo0['polygons'] = [rotate_poly2(poly, ang) for poly in combo0_polys]
     axis_vec = vec_sub(end, start)
     length = vec_len(axis_vec)
     if length < 1e-9:
         return w.shape_axis_curve([start, end]), None, False
     beam_dir = vec_norm(axis_vec)
-    up_ref = [0.0, 0.0, 1.0]
-    if abs(vec_dot(beam_dir, up_ref)) > 0.999:
-        up_ref = [1.0, 0.0, 0.0]
-    section_x = vec_norm(vec_cross(up_ref, beam_dir))
-    if vec_len(section_x) < 1e-9:
-        section_x = [1.0, 0.0, 0.0]
-    placement = w.local_placement(None, start, beam_dir, section_x)
+    placement = w.local_placement(None, start, beam_dir, _section_x_axis(beam_dir))
     local_axis_pts = [[0.0, 0.0, 0.0], [0.0, 0.0, length]]
-    is_variable = str(beam_type).lower() == 'variablebeam' and sec_end
-    body_items = []
-    if is_variable:
-        defn1 = parse_combined_section(sec_end or {})
-        combo1 = combined_member_polygons(defn1) if defn1 else None
-        if combo1 and combo1.get('code') == combo0.get('code') and len(combo1.get('polygons') or []) == len(combo0.get('polygons') or []):
-            combo1 = dict(combo1)
-            combo1_polys, _, _, _ = translate_section_excentration_polys(combo1.get('polygons') or [], el)
-            combo1['polygons'] = [rotate_poly2(poly, ang) for poly in combo1_polys]
-            for p0, p1 in zip(combo0['polygons'], combo1['polygons']):
-                body_items.append(w.loft_brep_item([section_pts3_local(0.0, p0), section_pts3_local(length, p1)]))
-        else:
-            for p0 in combo0['polygons']:
-                body_items.append(w.loft_brep_item([section_pts3_local(0.0, p0), section_pts3_local(length, p0)]))
-    else:
-        for p0 in combo0['polygons']:
-            body_items.append(w.loft_brep_item([section_pts3_local(0.0, p0), section_pts3_local(length, p0)]))
+    end_polygons = _combined_end_polygons(el, start_section, sec_end, beam_type, angle)
+    body_items = [w.loft_brep_item([section_pts3_local(0.0, p0), section_pts3_local(length, p1)])
+                  for p0, p1 in zip(start_section[1], end_polygons)]
     shape = w.shape_axis_and_body_items(local_axis_pts, body_items, body_type='Brep')
     return shape, placement, True
 
@@ -766,12 +767,7 @@ def linear_haunch_body_shape(w: IfcWriter, el: dict, start, end, sec: dict, beam
     if length < 1e-9:
         return w.shape_axis_curve([start, end]), None, False
     beam_dir = vec_norm(axis_vec)
-    up_ref = [0.0, 0.0, 1.0]
-    if abs(vec_dot(beam_dir, up_ref)) > 0.999:
-        up_ref = [1.0, 0.0, 0.0]
-    section_x = vec_norm(vec_cross(up_ref, beam_dir))
-    if vec_len(section_x) < 1e-9:
-        section_x = [1.0, 0.0, 0.0]
+    section_x = _section_x_axis(beam_dir)
     base_dims = default_linear_dims(sec, beam_type)
     if str(base_dims.get('kind', '')).upper() != 'I' or not is_i_or_h_catalog_section(sec):
         return None, None, False
@@ -841,12 +837,7 @@ def linear_body_shape(w: IfcWriter, el: dict, start, end, sec: dict, beam_type: 
     if length < 1e-9:
         return w.shape_axis_curve([start, end]), None
     beam_dir = vec_norm(axis_vec)
-    up_ref = [0.0, 0.0, 1.0]
-    if abs(vec_dot(beam_dir, up_ref)) > 0.999:
-        up_ref = [1.0, 0.0, 0.0]
-    section_x = vec_norm(vec_cross(up_ref, beam_dir))
-    if vec_len(section_x) < 1e-9:
-        section_x = [1.0, 0.0, 0.0]
+    section_x = _section_x_axis(beam_dir)
     placement = w.local_placement(None, start, beam_dir, section_x)
     dims = default_linear_dims(sec, beam_type)
     profile = w.profile_from_dims(sec_name or 'Profile', dims)

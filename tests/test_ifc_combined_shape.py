@@ -101,3 +101,10 @@ def test_variable_member_goes_from_one_section_to_the_other():
 def test_section_stays_constant_otherwise(beam_type, sec_end):
     for brep in _volumes(beam_type=beam_type, sec_end=sec_end):
         assert _xy(_section(brep, 0)) == _xy(_section(brep, 1))
+
+
+def test_thresholds_are_exact():
+    # pile sur le seuil de verticalite : la barre n'est pas encore consideree comme verticale
+    assert ifc._section_x_axis([math.sqrt(1 - 0.999 ** 2), 0.0, 0.999])[1] == pytest.approx(1.0)
+    # une longueur de 1e-9 n'est pas nulle
+    assert _shape(end=(1e-9, 0, 0))[2] is True
