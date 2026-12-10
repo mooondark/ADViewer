@@ -310,3 +310,22 @@ def test_profiles_build_result_invalidates_measure_nodes():
     host._profiles_worker._mode = "profiles_full"
     mw.MainWindow._on_profiles_build_ready(host, "PD")
     host.viewer._measure.invalidate.assert_called_once_with()
+
+
+@pytest.mark.parametrize("rebuilt, on_units, selection, reload, render, reselect", [
+    (False, False, [], True, False, False),
+    (True, False, ["item"], False, True, True),
+    (True, False, [], False, True, False),
+    (True, True, ["item"], False, True, False),
+])
+def test_units_change_refreshes_model_data(monkeypatch, rebuilt, on_units, selection, reload, render, reselect):
+    monkeypatch.setattr(mw, "rebuild_properties_and_takeoff", lambda md: rebuilt)
+    host = MagicMock()
+    host.current_model_data = {}
+    host.fto_edit.text.return_value = "modele.fto"
+    host.model_check.on_units_changed.return_value = on_units
+    host.viewer.get_selected_items.return_value = selection
+    mw.MainWindow._refresh_after_units_change(host)
+    assert host.load_model.called == reload
+    assert host._render_results.called == render
+    assert host.on_viewer_selection_changed.called == reselect

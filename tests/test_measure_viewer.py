@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 import vtk
 
+import viewer_config
 from measure import MeasureController
 from test_structural_visibility import _viewer as _structural_viewer
 from test_window_select_rect import _screen, _viewer as _base_viewer
@@ -206,3 +207,20 @@ def test_rebuild_and_clip_change_clear_measure():
     w._minimap = types.SimpleNamespace(set_clip_footprint=lambda box, color: None)
     w._clip.on_box_changed([0, 1, 0, 1, 0, 1])
     assert w._measure.points == []
+
+
+def test_overlay_states_flight_no_model_and_mouse_coordinates():
+    w = _viewer()
+    actor = w._view_overlay_actor
+    w._update_view_overlay(*_screen_xy(w, (10, 0)))
+    assert actor.GetInput().split("\n")[1].startswith("X : 10.0")
+    assert actor.GetVisibility()
+    w._has_model = False
+    w._update_view_overlay()
+    assert not actor.GetVisibility()
+    w._flight.activate()
+    w._update_view_overlay()
+    assert actor.GetVisibility()
+    assert actor.GetInput() == viewer_config.tr_ui("flight_mode_overlay")
+    w._view_overlay_actor = None
+    w._update_view_overlay()   # sans acteur : rien a faire
