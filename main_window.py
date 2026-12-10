@@ -1506,7 +1506,28 @@ _DISPLAY_MODE_LOG_MAP = {
 _PROFILE_MODES = ("profiles_hidden", "profiles_full", "profiles_wire")
 
 
-_LINEAR_ROLES = frozenset({"lines", "line", "linear", "element_linear"})
+_LINEAR_ROLES = VTKViewerWidget._LINE_ROLE_ALIASES
+
+
+def _load_panel(role):
+    return role + "s", lambda window, item: window._render_load_properties(role, item), f"prop_no_{role}"
+
+
+# role -> (liste du modele, affichage d'un element, message s'il est introuvable)
+_PROPERTY_PANELS = {
+    **dict.fromkeys(_LINEAR_ROLES, (
+        "line_properties", lambda w, item: w._render_linear_element_properties(item), "prop_no_linear")),
+    **dict.fromkeys(VTKViewerWidget._PLANAR_ROLE_ALIASES, (
+        "planar_properties", lambda w, item: w._render_planar_element_properties(item), "prop_no_planar")),
+    "support_punctual": ("punctual_support_properties", lambda w, item: w._render_punctual_support_properties(item),
+                         "prop_no_support_punctual"),
+    "support_linear": ("linear_support_properties", lambda w, item: w._render_punctual_support_properties(item),
+                       "prop_no_support_linear"),
+    "support_planar": ("planar_support_properties", lambda w, item: w._render_punctual_support_properties(item),
+                       "prop_no_support_planar"),
+    "load_areas": ("load_area_properties", lambda w, item: w._render_load_area_properties(item), "prop_no_load_area"),
+    **{role: _load_panel(role) for role in ("punctual_load", "linear_load", "planar_load")},
+}
 
 _EXPORT_COMP_KIND = {
     "dx": "section_length", "dy": "section_length", "dz": "section_length", "d": "section_length",
@@ -6120,147 +6141,56 @@ class MainWindow(QMainWindow):
         Reçoit une liste de dicts {"role": str, "index": int}.
         Liste vide = aucune sélection.
         """
+        self._reset_selection_state(selection_list)
+        if self.model_check.on_selection(selection_list):
+            return
+        if not selection_list:
+            self.current_analysis_selection = {}
+            self._update_analysis_results_value_combo({})
+            self._set_properties_message(tr_ui("select_element"))
+        elif len(selection_list) == 1:
+            self._show_single_selection(selection_list[0])
+        else:
+            self._show_multi_selection(selection_list)
+
+    def _reset_selection_state(self, selection_list):
         # Toujours refleter la selection courante : sans ca une ancienne
         # multi-selection restait active et ecrasait une selection unique
         # ulterieure au moment d'afficher les resultats.
         self._current_multi_selection = list(selection_list or [])
         self.current_linear_diagram_payload = None
-        if self.viewer is not None:
-            self.viewer.clear_planar_support_result_centroid()
-            self.viewer.clear_result_diagram()
-        if self.viewer is not None and not self.viewer.has_isolated_selection():
+        if self.viewer is None:
+            return
+        self.viewer.clear_planar_support_result_centroid()
+        self.viewer.clear_result_diagram()
+        if not self.viewer.has_isolated_selection():
             self._apply_isolate_button_icon(False)
 
-        if self.model_check.on_selection(selection_list):
-            return
-
-        # --- Aucune sélection ---
-        if not selection_list:
-            self.current_analysis_selection = {}
-            self._update_analysis_results_value_combo({})
-            self._set_properties_message(tr_ui("select_element"))
-            return
-
-        # --- Sélection unique ---
-        if len(selection_list) == 1:
-            selection = selection_list[0]
-            self._update_analysis_results_value_combo(selection)
-            role = selection.get("role")
-
-            if role in ("lines", "line", "linear", "element_linear"):
-                items = list((self.current_model_data or {}).get("line_properties", []) or [])
-                index = int(selection.get("index", -1))
-                if 0 <= index < len(items):
-                    self._render_linear_element_properties(items[index])
-                else:
-                    self._set_properties_message(tr_ui("prop_no_linear"))
-                return
-
-            if role == "support_punctual":
-                items = list((self.current_model_data or {}).get("punctual_support_properties", []) or [])
-                index = int(selection.get("index", -1))
-                if 0 <= index < len(items):
-                    self._render_punctual_support_properties(items[index])
-                else:
-                    self._set_properties_message(tr_ui("prop_no_support_punctual"))
-                return
-
-            if role == "support_linear":
-                items = list((self.current_model_data or {}).get("linear_support_properties", []) or [])
-                index = int(selection.get("index", -1))
-                if 0 <= index < len(items):
-                    self._render_punctual_support_properties(items[index])
-                else:
-                    self._set_properties_message(tr_ui("prop_no_support_linear"))
-                return
-
-            if role == "support_planar":
-                items = list((self.current_model_data or {}).get("planar_support_properties", []) or [])
-                index = int(selection.get("index", -1))
-                if 0 <= index < len(items):
-                    self._render_punctual_support_properties(items[index])
-                else:
-                    self._set_properties_message(tr_ui("prop_no_support_planar"))
-                return
-
-            if role in ("planars", "planar", "element_planar"):
-                items = list((self.current_model_data or {}).get("planar_properties", []) or [])
-                index = int(selection.get("index", -1))
-                if 0 <= index < len(items):
-                    self._render_planar_element_properties(items[index])
-                else:
-                    self._set_properties_message(tr_ui("prop_no_planar"))
-                return
-
-            if role == "load_areas":
-                items = list((self.current_model_data or {}).get("load_area_properties", []) or [])
-                index = int(selection.get("index", -1))
-                if 0 <= index < len(items):
-                    self._render_load_area_properties(items[index])
-                else:
-                    self._set_properties_message(tr_ui("prop_no_load_area"))
-                return
-
-            if role == "punctual_load":
-                loads = list((self.current_model_data or {}).get("punctual_loads", []) or [])
-                index = int(selection.get("index", -1))
-                if 0 <= index < len(loads):
-                    self._render_load_properties("punctual_load", loads[index])
-                else:
-                    self._set_properties_message(tr_ui("prop_no_punctual_load"))
-                return
-
-            if role == "linear_load":
-                loads = list((self.current_model_data or {}).get("linear_loads", []) or [])
-                index = int(selection.get("index", -1))
-                if 0 <= index < len(loads):
-                    self._render_load_properties("linear_load", loads[index])
-                else:
-                    self._set_properties_message(tr_ui("prop_no_linear_load"))
-                return
-
-            if role == "planar_load":
-                loads = list((self.current_model_data or {}).get("planar_loads", []) or [])
-                index = int(selection.get("index", -1))
-                if 0 <= index < len(loads):
-                    self._render_load_properties("planar_load", loads[index])
-                else:
-                    self._set_properties_message(tr_ui("prop_no_planar_load"))
-                return
-
+    def _show_single_selection(self, selection: dict):
+        self._update_analysis_results_value_combo(selection)
+        panel = _PROPERTY_PANELS.get(selection.get("role"))
+        if panel is None:
             self._set_properties_message(tr_ui("properties_available_hint"))
             return
+        data_key, render, missing_key = panel
+        items = list((self.current_model_data or {}).get(data_key, []) or [])
+        index = int(selection.get("index", -1))
+        if 0 <= index < len(items):
+            render(self, items[index])
+        else:
+            self._set_properties_message(tr_ui(missing_key))
 
-        # --- Sélection multiple (len >= 2) ---
-        count = len(selection_list)
-        roles = set(item.get("role") for item in selection_list)
-
-        # Déterminer si homogène : tous "lines" / tous "planars" / tous supports identiques
-        LINEAR_ROLES = {"lines", "line", "linear", "element_linear"}
-        PLANAR_ROLES = {"planars", "planar", "element_planar"}
-        all_roles_normalized = set()
-        for r in roles:
-            if r in LINEAR_ROLES:
-                all_roles_normalized.add("lines")
-            elif r in PLANAR_ROLES:
-                all_roles_normalized.add("planars")
-            else:
-                all_roles_normalized.add(r)
-
-        is_homogeneous = len(all_roles_normalized) == 1
-        unified_role = next(iter(all_roles_normalized)) if is_homogeneous else None
-
-        # Panneau Propriétés : toujours "sélection multiple"
+    def _show_multi_selection(self, selection_list: list):
+        # Panneau Proprietes : toujours "selection multiple"
         self._set_properties_message(tr_ui("multi_select_properties_unavailable"))
-        # Résultats d'analyse : seulement si homogène filaires
-        if is_homogeneous and unified_role == "lines":
-            # Utiliser le premier item pour les combos (les résultats seront chargés et superposés)
+        # Resultats d'analyse : seulement si homogene filaires
+        if all(item.get("role") in _LINEAR_ROLES for item in selection_list):
+            # Le premier element alimente les combos (les resultats seront charges et superposes)
             first = selection_list[0]
             self._update_analysis_results_value_combo(first)
             self.current_analysis_selection = dict(first)
             self._set_analysis_results_output_message(tr_ui("multi_select_results_linear_hint"))
         else:
-            # Hétérogène ou non-filaire : griser les résultats
             self._update_analysis_results_value_combo({})
             self.current_analysis_selection = {}
             self._set_analysis_results_output_message(tr_ui("multi_select_results_heterogeneous"))

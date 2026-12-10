@@ -128,3 +128,17 @@ def test_other_multiple_selections_disable_the_results(roles):
                             ("_update_analysis_results_value_combo", ({},)),
                             ("_set_analysis_results_output_message",
                              (tr_ui("multi_select_results_heterogeneous"),))]
+
+
+def test_single_selection_of_the_first_element():
+    host = _host({"line_properties": ["a", "b"]})
+    host.viewer = None
+    host.on_viewer_selection_changed([{"role": "lines", "index": 0}])
+    assert _calls(host)[1] == ("_render_linear_element_properties", ("a",))
+
+
+def test_selection_without_index_never_picks_an_element():
+    host = _host({"line_properties": ["a", "b"]})
+    host.viewer = None
+    host.on_viewer_selection_changed([{"role": "lines"}])
+    assert _calls(host)[1] == ("_set_properties_message", (tr_ui("prop_no_linear"),))
